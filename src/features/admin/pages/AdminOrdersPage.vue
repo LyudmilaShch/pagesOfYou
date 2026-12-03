@@ -7,6 +7,7 @@
         <div>
           <p class="ao-page__eyebrow text-caption text-secondary">Продажи</p>
           <h1 class="ao-page__title">Заказы</h1>
+          <p class="ao-page__retention">{{ ADMIN_RETENTION_NOTE }}</p>
         </div>
       </header>
 
@@ -83,9 +84,12 @@
 
           <!-- Status -->
           <template #[`item.status`]="{ item }">
-            <v-chip :color="STATUS_COLORS[item.status]" size="small" variant="tonal" label>
-              {{ STATUS_LABELS[item.status] }}
-            </v-chip>
+            <div class="ao-table__status">
+              <v-chip :color="STATUS_COLORS[item.status]" size="small" variant="tonal" label>
+                {{ STATUS_LABELS[item.status] }}
+              </v-chip>
+              <v-chip v-if="item.archivedAt" size="small" variant="tonal" label>В архиве</v-chip>
+            </div>
           </template>
 
           <!-- totalPrice -->
@@ -137,6 +141,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAdminOrdersStore } from '../stores/orders.store'
 import type { AdminOrderListItem, AdminOrderStatus } from '@/shared/api/admin/orders.api'
+import { ADMIN_RETENTION_NOTE } from '@/features/order-builder/constants/retention-copy'
 
 const store = useAdminOrdersStore()
 const router = useRouter()
@@ -311,6 +316,20 @@ function pluralize(n: number, one: string, few: string, many: string): string {
   letter-spacing: $letter-spacing-heading;
   color: $text-primary;
   margin: 0;
+}
+
+.ao-page__retention {
+  margin: $spacing-2 0 0;
+  max-width: 640px;
+  font-size: $font-size-body-sm;
+  line-height: 1.45;
+  color: $text-secondary;
+}
+
+.ao-table__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-1;
 }
 
 .ao-page__toolbar {

@@ -113,7 +113,7 @@ export class FilesController {
   @Public()
   @UseGuards(OptionalJwtAuthGuard)
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete uploaded file (soft delete)' })
+  @ApiOperation({ summary: 'Delete an uploaded file, clear it from the journal, and remove it from storage' })
   delete(
     @CurrentUser() user: JwtPayload | undefined,
     @Param('id') id: string,

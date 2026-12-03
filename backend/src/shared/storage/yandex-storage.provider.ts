@@ -109,4 +109,17 @@ export class YandexStorageProvider implements IStorageProvider {
     this.assertConfigured();
     return `${this.endpoint}/${this.bucketName}/${key}`;
   }
+
+  /** Key of an object this bucket already owns, or null for any other URL (catalog assets, empty). */
+  objectKeyFromUrl(url: string | null | undefined): string | null {
+    if (!url || !this.bucketName) {
+      return null;
+    }
+    const prefix = `${this.endpoint}/${this.bucketName}/`;
+    if (!url.startsWith(prefix)) {
+      return null;
+    }
+    const key = decodeURIComponent(url.slice(prefix.length).split(/[?#]/)[0]);
+    return key || null;
+  }
 }

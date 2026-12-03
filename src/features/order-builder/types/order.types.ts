@@ -161,6 +161,10 @@ export interface OrderSummary {
   createdAt: string
   submittedAt: string | null
   updatedAt: string
+  /** Set once the year is over and only the cover is left. */
+  archivedAt: string | null
+  /** When draft files or the placed order's files are removed. Null for an archived order. */
+  availableUntil: string | null
   magazineType: {
     id: string
     name: string

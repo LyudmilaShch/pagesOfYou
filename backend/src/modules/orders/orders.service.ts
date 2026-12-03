@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  GoneException,
   Injectable,
   Logger,
   NotFoundException,
@@ -36,6 +37,8 @@ import {
   collectJournalTexts,
 } from '../../shared/utils/ai-prompt-context.util';
 import { AiTextGenerationService } from '../ai-text-generation/ai-text-generation.service';
+import { StorageCleanupService } from '../storage-cleanup/storage-cleanup.service';
+import { availableUntil } from '../storage-cleanup/retention.rules';
 import { AiUsageService, type AiUsageKind } from '../ai-text-generation/ai-usage.service';
 import {
   DEFAULT_MAX_JOURNAL_DRAFTS_USER,
@@ -158,6 +161,7 @@ export class OrdersService {
     private readonly config: ConfigService,
     private readonly aiTextGeneration: AiTextGenerationService,
     private readonly aiUsage: AiUsageService,
+    private readonly storageCleanup: StorageCleanupService,
   ) {}
 
   async createDraft(userId: string, dto: CreateDraftOrderDto) {
@@ -330,13 +334,28 @@ export class OrdersService {
             take: 2,
             select: { id: true, slotType: true, pageSnapshot: true, placeholderValues: true },
           },
+          payments: { select: { id: true }, take: 1 },
         },
       }),
       this.prisma.order.count({ where: { userId, deletedAt: null } }),
     ]);
 
     return {
-      items: items.map((item) => this.withResolvedAssets(item)),
+      items: items.map((item) => {
+        const { payments, ...rest } = item;
+        return {
+          ...this.withResolvedAssets(rest),
+          availableUntil: availableUntil({
+            status: rest.status,
+            deletedAt: rest.deletedAt,
+            archivedAt: rest.archivedAt,
+            submittedAt: rest.submittedAt,
+            createdAt: rest.createdAt,
+            updatedAt: rest.updatedAt,
+            paymentCount: payments.length,
+          })?.toISOString() ?? null,
+        };
+      }),
       total,
       page,
       limit,
@@ -1404,6 +1423,7 @@ export class OrdersService {
     });
 
     this.logger.log(`Order submitted: ${orderId}`);
+    await this.storageCleanup.cleanupPlacedOrder(orderId);
     return this.withResolvedAssets(submitted);
   }
 
@@ -2058,6 +2078,12 @@ export class OrdersService {
 
     if (!order) {
       throw new NotFoundException('Order not found.');
+    }
+
+    if (order.archivedAt) {
+      throw new GoneException(
+        'Срок хранения истёк. Журнал недоступен — в истории осталась только обложка.',
+      );
     }
 
     return order as OrderWithDetails;
