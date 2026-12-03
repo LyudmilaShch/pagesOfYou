@@ -883,7 +883,7 @@ const currentAffectedPageIds = computed<Set<string>>(() => {
 const focusOverridePageId = ref<string | null>(null)
 const focusPageId = computed<string | null>(() => focusOverridePageId.value ?? currentStep.value?.journalPageId ?? null)
 
-// Mirrors JournalStructurePanel.vue's/QuestionnaireBook.vue's own numbering: only SPREAD slots get
+// Same numbering as QuestionnaireBook.vue: only SPREAD slots get
 // a running count, COVER/BACK_COVER get their fixed label instead.
 const currentStepLabel = computed(() => {
   const step = currentStep.value
@@ -1466,8 +1466,8 @@ onUnmounted(() => {
   @include page-container;
 }
 
-// Deliberately not the theme's `warning` color — that maps to a muted brown (see theme.ts, same
-// reasoning as JournalStructurePanel.vue's own incomplete-badge) — this needs to read as a clear,
+// Deliberately not the theme's `warning` color — that maps to a muted brown (see theme.ts). This
+// needs to read as a clear,
 // warm amber notice at a glance. Desktop opens MissingPhotosModal.vue; mobile opens the short
 // empty-slot list and sends the visitor back to the photo step.
 .questionnaire-page__missing-photos-pill {

@@ -12,7 +12,7 @@ import { CreateDraftOrderDto } from './dto/create-draft-order.dto';
 import { GenerateAiTextsDto } from './dto/generate-ai-texts.dto';
 import { RemoveJournalSpreadsDto } from './dto/remove-journal-spreads.dto';
 import { ReorderJournalSpreadsDto } from './dto/reorder-journal-spreads.dto';
-import { SaveJournalPageCanvasDto } from './dto/save-journal-page-canvas.dto';
+import { StripJournalPhotoDto } from './dto/strip-journal-photo.dto';
 import { SetJournalPageTemplateDto } from './dto/set-journal-page-template.dto';
 import { UpsertPlaceholdersDto } from './dto/upsert-placeholders.dto';
 import { UpsertQuestionnaireAnswersDto } from './dto/upsert-questionnaire-answers.dto';
@@ -117,17 +117,17 @@ export class OrdersController {
     return this.ordersService.upsertQuestionnaireAnswers(orderId, user.sub, body);
   }
 
-  @Patch(':orderId/journal-pages/:journalPageId/canvas')
+  @Post(':orderId/journal-photos/strip')
   @ApiOperation({
-    summary: 'Save the full page document (advanced per-element editor) — replaces pageSnapshot and clears placeholder diffs',
+    summary:
+      'Remove one photo URL from every page snapshot and photo placeholder. Does not accept a canvas document.',
   })
-  saveJournalPageCanvas(
+  stripJournalPhoto(
     @CurrentUser() user: JwtPayload,
     @Param('orderId') orderId: string,
-    @Param('journalPageId') journalPageId: string,
-    @Body() body: SaveJournalPageCanvasDto,
+    @Body() body: StripJournalPhotoDto,
   ) {
-    return this.ordersService.saveJournalPageCanvas(orderId, journalPageId, user.sub, body);
+    return this.ordersService.stripJournalPhoto(orderId, user.sub, body);
   }
 
   @Patch(':orderId/journal-pages/:journalPageId/template')

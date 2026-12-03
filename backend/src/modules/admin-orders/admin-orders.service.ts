@@ -153,9 +153,10 @@ export class AdminOrdersService {
     return this.withResolvedJournalPage(journalPage);
   }
 
-  /** Admin counterpart of `OrdersService.saveJournalPageCanvas` — not restricted to DRAFT orders
-   * (an admin may need to touch the design while it's IN_DESIGN/DESIGN_REVIEW, after the customer
-   * has already submitted), only blocked once the order is cancelled. */
+  /** Full-document save for the admin order editor. Customers have no equivalent: they cannot
+   * submit a canvas. Not restricted to DRAFT orders (an admin may need to touch the design while
+   * it's IN_DESIGN/DESIGN_REVIEW, after the customer has already submitted), only blocked once
+   * the order is cancelled. */
   async saveJournalPageCanvas(orderId: string, journalPageId: string, dto: SaveJournalPageCanvasDto) {
     const order = await this.ensureOrderExists(orderId);
 
