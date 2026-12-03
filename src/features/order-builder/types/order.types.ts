@@ -1,5 +1,8 @@
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
-import type { JournalSpreadLayout, JournalSlotType } from '../constants/journal.constants'
+import type {
+  JournalSpreadLayout,
+  JournalSlotType,
+} from '../constants/journal.constants'
 import type { OrderStatus } from '../constants/order-status.constants'
 
 export type PlaceholderValueType = 'TEXT' | 'PHOTO' | 'DATE'
@@ -157,6 +160,8 @@ export interface QuestionAnswerInput {
 export interface OrderSummary {
   id: string
   status: OrderStatus
+  /** «Только макет» или «С печатью». Пусто, если заказ оформили до появления выбора. */
+  fulfillment: OrderFulfillment | null
   totalPrice: string | null
   createdAt: string
   submittedAt: string | null
