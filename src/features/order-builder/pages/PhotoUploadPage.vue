@@ -77,6 +77,9 @@
           <p class="photo-upload-page__subtitle text-body text-secondary">
             {{ photoUploadIntro(photosToUpload) }}
           </p>
+          <p v-if="store.isLocalDraft" class="photo-upload-page__retention text-caption text-secondary">
+            {{ GUEST_RETENTION_NOTE }}
+          </p>
         </header>
 
         <div
@@ -176,6 +179,9 @@
               <h1 class="photo-upload-page__title text-h3">Добавьте фотографии в журнал</h1>
               <p class="photo-upload-page__subtitle text-body text-secondary">
                 {{ photoUploadIntro(photosToUpload) }}
+              </p>
+              <p v-if="store.isLocalDraft" class="photo-upload-page__retention text-caption text-secondary">
+                {{ GUEST_RETENTION_NOTE }}
               </p>
             </header>
 
@@ -411,6 +417,7 @@ import QuestionnaireBook from '../components/questionnaire/QuestionnaireBook.vue
 import PhotoTouchDragGhost from '../components/PhotoTouchDragGhost.vue'
 import { usePhotoTouchDrag } from '../composables/use-photo-touch-drag'
 import { photoUploadIntro } from '../utils/photo-upload-copy.util'
+import { GUEST_RETENTION_NOTE } from '../constants/retention-copy'
 import { prependUniqueById } from '../utils/gallery-list.util'
 import PhoneUploadQrDialog from '../components/PhoneUploadQrDialog.vue'
 import PhotoUploadFormatsHint from '../components/PhotoUploadFormatsHint.vue'
@@ -1537,6 +1544,11 @@ onBeforeUnmount(() => {
     font-weight: $font-weight-bold !important;
     line-height: 1.15 !important;
   }
+}
+
+.photo-upload-page__retention {
+  max-width: 480px;
+  margin: $spacing-2 0 0;
 }
 
 .photo-upload-page__subtitle {

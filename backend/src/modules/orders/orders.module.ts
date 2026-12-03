@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
+import { AiTextGenerationModule } from '../ai-text-generation/ai-text-generation.module';
+import { StorageCleanupModule } from '../storage-cleanup/storage-cleanup.module';
 import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
-import { AiTextGenerationModule } from '../ai-text-generation/ai-text-generation.module';
 
 @Module({
-  imports: [AiTextGenerationModule],
+  imports: [AiTextGenerationModule, StorageCleanupModule],
   controllers: [OrdersController],
   providers: [OrdersService],
   exports: [OrdersService],
