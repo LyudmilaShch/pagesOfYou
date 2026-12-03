@@ -204,7 +204,7 @@ export const useEditorStore = defineStore('editor', () => {
   /** Template editor grows the box downward. The journal editor keeps the frame and shrinks the
    * font so a customer's answer fits the box the template drew. */
   const textFitMode = ref<'grow' | 'shrink'>('grow')
-  /** The customer journal hides the crop warning. The template author already limited the text frame. */
+  /** Hides the crop warning when set. The admin editors leave it off, so the template author still sees it. */
   const printCropWarningSuppressed = ref(false)
   const canvasZoom = ref(1)
   // Viewport state (mobile pan/pinch-zoom) — sibling to canvasZoom, deliberately never part of
