@@ -74,6 +74,7 @@
              progress, same pattern as PhotoUploadPage.vue's own intro-mobile). -->
         <div class="questionnaire-page__book-column" aria-label="Развороты журнала">
           <QuestionnaireBook
+            :fit-height="isTablet"
             :pages="store.order?.journalPages ?? []"
             :canvas-data-by-page-id="canvasDataByPageId"
             :focus-page-id="focusPageId"
@@ -379,6 +380,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { useViewport } from '@/composables/useViewport'
 import { useRoute, useRouter } from 'vue-router'
 
 import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
@@ -455,12 +457,7 @@ const ORDER_STEPS = [
 ]
 
 // Same threshold as the `mobile-only` SCSS mixin (`$breakpoint-mobile-max: 767px`).
-const isMobileViewport = ref(false)
-let mobileMediaQuery: MediaQueryList | null = null
-
-function updateIsMobileViewport(): void {
-  isMobileViewport.value = mobileMediaQuery?.matches ?? false
-}
+const { isMobile: isMobileViewport, isTablet } = useViewport()
 
 const isLoading = ref(true)
 const loadErrorMessage = ref<string | null>(null)
@@ -1397,9 +1394,6 @@ onMounted(() => {
   void store.refreshAiUsage()
   window.addEventListener('beforeunload', handleBeforeUnload)
 
-  mobileMediaQuery = window.matchMedia('(max-width: 767px)')
-  updateIsMobileViewport()
-  mobileMediaQuery.addEventListener('change', updateIsMobileViewport)
 })
 
 onUnmounted(() => {
@@ -1410,7 +1404,6 @@ onUnmounted(() => {
   void flushAnswers()
   void requestAiGeneration()
   window.removeEventListener('beforeunload', handleBeforeUnload)
-  mobileMediaQuery?.removeEventListener('change', updateIsMobileViewport)
   if (pulseTimer) {
     clearTimeout(pulseTimer)
   }
@@ -1504,6 +1497,10 @@ onUnmounted(() => {
   @include mobile-only {
     display: none;
   }
+
+  @include tablet-only {
+    display: none;
+  }
 }
 
 // ── Mobile stepper — same as PhotoUploadPage.vue's own .photo-upload-page__stepper — desktop
@@ -1520,6 +1517,8 @@ onUnmounted(() => {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
 }
 
 .questionnaire-page__stepper-item {
@@ -1538,6 +1537,8 @@ onUnmounted(() => {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -1594,6 +1595,8 @@ onUnmounted(() => {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
 }
 
 .questionnaire-page__stepper-label {
@@ -1610,6 +1613,8 @@ onUnmounted(() => {
   .questionnaire-page__stepper-item--done & {
     color: $text-secondary;
   }
+
+  @include tablet-stepper-label;
 }
 
 .questionnaire-page__brand {
@@ -2042,6 +2047,65 @@ onUnmounted(() => {
 
   @include mobile-only {
     min-width: 140px;
+  }
+}
+
+@include tablet-portrait {
+  .questionnaire-page__body-inner {
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .questionnaire-page__book-column {
+    flex: 0 0 auto;
+    height: 260px;
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid $border-light;
+    padding: $spacing-3 $spacing-4;
+    align-items: stretch;
+
+    &::before {
+      display: none;
+    }
+  }
+
+  .questionnaire-page__main::after {
+    display: none;
+  }
+
+  .questionnaire-page__main-scroll {
+    padding-block: $spacing-4 $spacing-6;
+  }
+
+  .questionnaire-page__container {
+    max-width: 720px;
+  }
+}
+
+@include tablet-landscape {
+  .questionnaire-page__book-column {
+    flex-basis: 42%;
+  }
+}
+
+@include touch-from-tablet {
+  .questionnaire-page__step-arrow {
+    width: 44px;
+    height: 44px;
+  }
+
+  .questionnaire-page__step-skip {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .questionnaire-page__btn-back,
+  .questionnaire-page__btn-next {
+    min-height: 44px;
   }
 }
 </style>

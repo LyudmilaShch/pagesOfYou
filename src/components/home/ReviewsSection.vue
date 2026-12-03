@@ -67,6 +67,15 @@ const reviews = homeReviews
     display: grid;
     gap: $spacing-6;
 
+    @include tablet-portrait {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    @include tablet-landscape {
+      grid-template-columns: repeat(3, 1fr);
+      gap: $spacing-4;
+    }
+
     @include desktop-up {
       grid-template-columns: repeat(3, 1fr);
       gap: $spacing-8;

@@ -130,6 +130,10 @@
     min-width: 180px;
     letter-spacing: $letter-spacing-button;
 
+    @include touch-from-tablet {
+      min-height: 44px;
+    }
+
     &--secondary {
       border-color: $border-default !important;
       background-color: transparent !important;

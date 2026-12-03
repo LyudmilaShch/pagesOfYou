@@ -201,6 +201,10 @@ async function handleFilesSelected(event: Event): Promise<void> {
   gap: $spacing-2;
   max-height: 60vh;
   overflow-y: auto;
+
+  @include tablet-portrait {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .photo-gallery-picker__item {
