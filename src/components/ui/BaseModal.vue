@@ -209,6 +209,12 @@ const handleOverlayClick = () => {
     font-size: 1.75rem;
     line-height: 1;
     cursor: pointer;
+
+    @include touch-from-tablet {
+      width: 44px;
+      height: 44px;
+    }
+
     transition:
       background-color 200ms $ease-out-editorial,
       color 200ms $ease-out-editorial;

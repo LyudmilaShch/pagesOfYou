@@ -128,7 +128,8 @@ $header-height: 72px;
 $footer-height: 64px;
 
 $container-max-width-mobile: 100%;
-$container-max-width-tablet: 720px;
+// Tablet uses the padded viewport width. The 1200px cap starts at desktop (1280).
+$container-max-width-tablet: 100%;
 $container-max-width-desktop: 1200px;
 $container-max-width-wide: 1440px;
 

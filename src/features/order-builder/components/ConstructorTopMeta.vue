@@ -118,6 +118,12 @@ watch(
   gap: 10px;
   min-width: 0;
   color: $text-primary;
+
+  @include tablet-portrait {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 2px;
+  }
 }
 
 .constructor-price__line {
@@ -133,6 +139,10 @@ watch(
   @include mobile-only {
     gap: 3px;
     font-size: 11px;
+  }
+
+  @include tablet-portrait {
+    white-space: normal;
   }
 }
 
@@ -165,6 +175,11 @@ watch(
   &:hover {
     color: $text-primary;
     border-color: $text-muted;
+  }
+
+  @include touch-from-tablet {
+    width: 44px;
+    height: 44px;
   }
 }
 

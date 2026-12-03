@@ -184,7 +184,7 @@
       </button>
 
       <button
-        v-if="isMobileViewport"
+        v-if="pageModeByLayout"
         type="button"
         class="questionnaire-book__view-toggle"
         :aria-label="spreadViewForced ? 'Показать постранично' : 'Показать разворотом'"
@@ -208,7 +208,7 @@
       <!-- Mobile only — lets a visitor opt out of page mode's auto-enlarged single-page view back
            into the desktop-style "whole spread at once" layout, and back. -->
       <button
-        v-if="isMobileViewport && showViewToggle"
+        v-if="pageModeByLayout && showViewToggle"
         type="button"
         class="questionnaire-book__view-toggle"
         :aria-label="spreadViewForced ? 'Показать постранично' : 'Показать разворотом'"
@@ -247,6 +247,7 @@ import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThu
 import { COVER_PICK_TOOLTIP } from '../../utils/photo-upload-copy.util'
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import type { TocEntry } from '@/modules/editor/models/toc-placeholder.model'
+import { useViewport } from '@/composables/useViewport'
 import { useMobileViewport } from '@/modules/editor/composables/use-mobile-viewport'
 import {
   A4_PAGE_HEIGHT,
@@ -406,11 +407,14 @@ function sidesFor(page: JournalPage | undefined): { left: string | null; right: 
 // to set it immediately. A spread jump lands on the left half unless `focusElementId` sits on
 // the right one (`spreadHalfForElement`).
 const isMobileViewport = useMobileViewport()
+const { isTabletPortrait } = useViewport()
 // Manual override — the toolbar toggle button (`.questionnaire-book__view-toggle`) below flips
 // this, letting a mobile visitor opt back into the desktop-style "whole spread at once" layout
 // (and back) instead of always getting page mode just because the viewport is narrow.
+// Tablet portrait uses the same one-page view; landscape tablets keep the full spread.
 const spreadViewForced = ref(false)
-const pageModeEnabled = computed(() => isMobileViewport.value && !spreadViewForced.value)
+const pageModeByLayout = computed(() => isMobileViewport.value || isTabletPortrait.value)
+const pageModeEnabled = computed(() => pageModeByLayout.value && !spreadViewForced.value)
 // Switching page/spread view must snap. The layer's transform otherwise eases from the panned,
 // enlarged page to the full spread (or back), so the book slides off and a click mid-way looks
 // like it did nothing.
@@ -2000,6 +2004,29 @@ defineExpose({ flip, toggleViewFormat })
       height: 12px !important;
       font-size: 12px !important;
     }
+  }
+}
+
+@include tablet-portrait {
+  .questionnaire-book__btn-label-full {
+    display: none;
+  }
+
+  .questionnaire-book__btn-label-short {
+    display: inline;
+  }
+}
+
+@include touch-from-tablet {
+  .questionnaire-book__arrow,
+  .questionnaire-book__view-toggle,
+  .questionnaire-book__template-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .questionnaire-book__reorder-btn {
+    min-height: 44px;
   }
 }
 

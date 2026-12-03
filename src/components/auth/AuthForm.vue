@@ -399,6 +399,10 @@ onUnmounted(() => {
     font-weight: 500;
     letter-spacing: 0.02em;
     text-transform: none;
+
+    @include touch-from-tablet {
+      min-height: 44px;
+    }
   }
 
   &__otp-input :deep(input) {

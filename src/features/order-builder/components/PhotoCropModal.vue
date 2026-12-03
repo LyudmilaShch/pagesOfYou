@@ -1,5 +1,5 @@
 <template>
-  <v-dialog :model-value="open" max-width="480" @update:model-value="handleDialogUpdate">
+  <v-dialog :model-value="open" :max-width="dialogMaxWidth" @update:model-value="handleDialogUpdate">
     <v-card
       class="photo-crop__card"
       @wheel="onWheel"
@@ -75,6 +75,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
+import { useViewport } from '@/composables/useViewport'
 import type { PhotoFitMode } from '@/modules/editor/models'
 import {
   MAX_PHOTO_IMAGE_SCALE,
@@ -87,6 +88,9 @@ import {
   type PhotoCoverArea,
   type PhotoCropState,
 } from '@/modules/editor/utils/photo-crop.util'
+
+const { isMobile, isTouch } = useViewport()
+const dialogMaxWidth = computed(() => (!isMobile.value && isTouch.value ? 720 : 480))
 
 const props = defineProps<{
   open: boolean
@@ -568,6 +572,10 @@ onBeforeUnmount(() => {
   position: relative;
   width: 100%;
   max-width: 360px;
+
+  @include touch-from-tablet {
+    max-width: 560px;
+  }
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   overflow: hidden;
@@ -623,10 +631,18 @@ onBeforeUnmount(() => {
   @include mobile-only {
     display: inline;
   }
+
+  @include touch {
+    display: inline;
+  }
 }
 
 .photo-crop__hint-desktop {
   @include mobile-only {
+    display: none;
+  }
+
+  @include touch {
     display: none;
   }
 }

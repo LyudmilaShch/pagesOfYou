@@ -712,6 +712,8 @@ async function handleNext(): Promise<void> {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
 }
 
 .create-order__stepper-item {
@@ -730,6 +732,8 @@ async function handleNext(): Promise<void> {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
   }
 }
 
@@ -776,6 +780,8 @@ async function handleNext(): Promise<void> {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
 }
 
 .create-order__stepper-label {
@@ -788,6 +794,8 @@ async function handleNext(): Promise<void> {
     color: $text-primary;
     font-weight: $font-weight-semibold;
   }
+
+  @include tablet-stepper-label;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -797,6 +805,10 @@ async function handleNext(): Promise<void> {
 
   @include mobile-only {
     padding-block: $spacing-8 160px; // extra space for fixed bottom bar
+  }
+
+  @include tablet-only {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -851,7 +863,11 @@ async function handleNext(): Promise<void> {
   grid-template-columns: 1fr;
   gap: $spacing-4;
 
-  @include tablet-up {
+  @include tablet-portrait {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  @include tablet-landscape {
     grid-template-columns: repeat(3, 1fr);
   }
 
@@ -890,6 +906,15 @@ async function handleNext(): Promise<void> {
     z-index: 10;
     padding-block: $spacing-3;
   }
+
+  @include tablet-only {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    padding-bottom: calc(#{$spacing-4} + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .create-order__actions-inner {
@@ -913,5 +938,12 @@ async function handleNext(): Promise<void> {
   min-width: 180px;
   letter-spacing: $letter-spacing-button;
   text-transform: none;
+}
+
+@include touch-from-tablet {
+  .create-order__btn-back,
+  .create-order__btn-next {
+    min-height: 44px;
+  }
 }
 </style>

@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 
 import { readPhotoDropTarget } from '../utils/photo-touch-drag.util'
 
@@ -9,18 +9,13 @@ export interface PhotoTouchDrag {
 }
 
 /** Touch drag of a gallery thumb onto a book photo slot. Mouse drags stay on the native HTML5
- * path (`draggable` / `dragstart`). A finger on the thumb starts immediately — the thumb itself
- * uses `touch-action: none`, otherwise the browser scrolls the row and cancels the pointer. */
+ * path (`draggable` / `dragstart`). A finger or pen starts the drag at any width — a tablet and
+ * a touch desktop (iPad Pro landscape) included. The thumb uses `touch-action: none` on those
+ * devices, otherwise the browser scrolls and cancels the pointer. */
 export function usePhotoTouchDrag(
   onDrop: (target: { pageId: string; elementId: string }, url: string) => void,
 ) {
   const drag = ref<PhotoTouchDrag | null>(null)
-  let mobileQuery: MediaQueryList | null = null
-  let mobile = false
-
-  function syncMobile(): void {
-    mobile = mobileQuery?.matches ?? false
-  }
 
   function stop(): void {
     window.removeEventListener('pointermove', onMove)
@@ -55,7 +50,7 @@ export function usePhotoTouchDrag(
   }
 
   function onPointerDown(event: PointerEvent, url: string): void {
-    if (event.pointerType === 'mouse' || !mobile) {
+    if (event.pointerType === 'mouse') {
       return
     }
     event.preventDefault()
@@ -65,14 +60,7 @@ export function usePhotoTouchDrag(
     window.addEventListener('pointercancel', onCancel)
   }
 
-  onMounted(() => {
-    mobileQuery = window.matchMedia('(max-width: 767px)')
-    syncMobile()
-    mobileQuery.addEventListener('change', syncMobile)
-  })
-
   onBeforeUnmount(() => {
-    mobileQuery?.removeEventListener('change', syncMobile)
     stop()
   })
 
