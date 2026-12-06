@@ -2101,6 +2101,54 @@ onBeforeUnmount(() => {
 }
 
 @include tablet-landscape {
+  // The shared tablet column is a short full-width stage: a spread is then
+  // height-bound, page mode cannot enlarge, and the cover sits on the right.
+  // Give the book a definite taller strip, and in page mode narrow that strip
+  // to about one page plus a sliver so the existing scale clips the other half.
+  .photo-upload-page__body-inner {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .photo-upload-page__intro-mobile {
+    padding-top: 0;
+  }
+
+  .photo-upload-page__book-column {
+    flex: 0 0 auto;
+    width: 100%;
+    height: 440px;
+    min-height: 0;
+    margin-inline: 0;
+    padding: $spacing-2 $spacing-4;
+
+    :deep(.questionnaire-book) {
+      gap: $spacing-2;
+    }
+  }
+
+  // ~one page of this strip's height, plus a sliver. Wider than that and the
+  // height-capped scale fits both halves side by side again.
+  .photo-upload-page__book-column--page-mode {
+    width: min(100%, 360px);
+    margin-inline: auto;
+    height: 440px;
+    min-height: 0;
+  }
+
+  // Formats hint and «С телефона» live under the book. The body scrolls, and
+  // the extra bottom padding lets the button sit fully above the action bar.
+  .photo-upload-page__main {
+    flex: 0 0 auto;
+    min-height: auto;
+  }
+
+  .photo-upload-page__main-scroll {
+    height: auto;
+    overflow: visible;
+    padding-bottom: calc(#{$spacing-8} + env(safe-area-inset-bottom, 0px));
+  }
+
   .photo-upload-page__btn-back,
   .photo-upload-page__btn-next {
     height: 44px !important;

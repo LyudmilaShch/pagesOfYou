@@ -178,6 +178,18 @@ function formatPrice(value: number): string {
     overflow: hidden;
     background-color: $bg-tertiary;
     border-radius: $radius-md $radius-md 0 0;
+
+    // Landscape tablets: a full-width 3:4 cover is taller than the space above the
+    // sticky bar, so the price sits under «Назад / Продолжить». Cap the box (still
+    // 3:4, so the photo is not cropped into a wide slice) and center it in the
+    // full-width card.
+    @include tablet-landscape {
+      width: auto;
+      max-width: 100%;
+      height: auto;
+      margin-inline: auto;
+      max-height: calc(100dvh - 450px);
+    }
   }
 
   &__image {

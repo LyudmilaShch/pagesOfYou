@@ -2107,6 +2107,15 @@ onUnmounted(() => {
   .questionnaire-page__container {
     max-width: 720px;
   }
+
+  // The missing-photos pill floats on the right, on top of the round «Далее» button.
+  .questionnaire-page__footer-float {
+    justify-content: flex-start;
+  }
+
+  .questionnaire-page__main-scroll {
+    padding-bottom: calc(#{$spacing-6} + 56px);
+  }
 }
 
 @include tablet-landscape {

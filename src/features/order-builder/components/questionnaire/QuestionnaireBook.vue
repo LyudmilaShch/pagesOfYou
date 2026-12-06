@@ -564,13 +564,12 @@ const pageModeVisualActive = computed(
 // book — see `pageModeScale`'s own doc comment for how "looks big" is achieved instead, purely as
 // a transform on top of this SAME, unchanged layout box.
 const isSingleSlotAtRest = computed(() => !turning.value && Boolean(leftPageId.value) !== Boolean(rightPageId.value))
-// On mobile page mode specifically, a lone cover is still centered rather than hugging an edge at
-// half width — this alone (no width change) is enough to match the "reads as centered, not off to
-// one side" ask without touching the layout math above. Desktop (and any other page —
-// QuestionnairePage/JournalReviewPage/MissingPhotosModal) keeps the original edge-hugging "real
-// book" look unchanged.
+// On mobile page mode, and on any tablet, a lone cover is centered rather than hugging an edge
+// at half width — this alone (no width change) is enough to match the "reads as centered, not
+// off to one side" ask without touching the layout math above. Desktop keeps the original
+// edge-hugging "real book" look unchanged.
 const coverCenteredOnMobile = computed(
-  () => (pageModeEnabled.value || isTabletPortrait.value) && isSingleSlotAtRest.value,
+  () => (pageModeEnabled.value || isTablet.value) && isSingleSlotAtRest.value,
 )
 const singleSlotSide = computed<'left' | 'right' | null>(() => {
   if (!isSingleSlotAtRest.value || coverCenteredOnMobile.value) {
@@ -1298,7 +1297,10 @@ function pageModeAnchorX(side: 'left' | 'right'): number {
   if (!pageModeBothSidesActive.value) {
     return 0
   }
-  const frameWidth = pageModeLayerRef.value?.clientWidth || 0
+  // The half's center is a quarter of the FRAME, not the stage. On a phone the two match
+  // (the spread is width-bound). On a short landscape stage the frame is narrower, and using
+  // the stage width shoves both pages to one side.
+  const frameWidth = frameRef.value?.clientWidth || 0
   const localCenter = (frameWidth / 4) * (side === 'left' ? -1 : 1)
   return -localCenter * currentPageModeScale()
 }
