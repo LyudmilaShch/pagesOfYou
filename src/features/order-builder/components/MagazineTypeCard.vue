@@ -178,27 +178,6 @@ function formatPrice(value: number): string {
     overflow: hidden;
     background-color: $bg-tertiary;
     border-radius: $radius-md $radius-md 0 0;
-
-    // Keep the desktop 3:4 cover. A fixed height on a full-width box was a wide
-    // crop. Cap the height, then derive the width from 3:4 so the whole magazine
-    // page stays visible and the title/price still clear the sticky bar.
-    @include tablet-portrait {
-      width: min(100%, calc(34dvh * 3 / 4));
-      max-width: 100%;
-      height: auto;
-      aspect-ratio: 3 / 4;
-      margin-inline: auto;
-      flex: 0 0 auto;
-    }
-
-    @include tablet-landscape {
-      width: min(100%, calc(22dvh * 3 / 4));
-      max-width: 100%;
-      height: auto;
-      aspect-ratio: 3 / 4;
-      margin-inline: auto;
-      flex: 0 0 auto;
-    }
   }
 
   &__image {
@@ -294,6 +273,10 @@ function formatPrice(value: number): string {
     @include tablet-up {
       padding: $spacing-4 $spacing-4 $spacing-6;
     }
+
+    @include tablet-only {
+      padding: $spacing-3;
+    }
   }
 
   &__name {
@@ -304,6 +287,10 @@ function formatPrice(value: number): string {
     letter-spacing: $letter-spacing-subheading;
     color: $text-primary;
     margin: 0;
+
+    @include tablet-only {
+      font-size: 15px;
+    }
   }
 
   &__description {
