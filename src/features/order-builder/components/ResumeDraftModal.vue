@@ -11,6 +11,7 @@
       <p class="resume-draft__subtitle">
         Хотите продолжить редактирование или начать новый?
       </p>
+      <p v-if="mode === 'guest'" class="resume-draft__retention">{{ GUEST_RETENTION_NOTE }}</p>
 
       <div class="resume-draft__list">
         <template v-if="mode === 'guest'">
@@ -77,6 +78,7 @@ import { presentCustomerPageCanvas } from '../utils/missing-photos.util'
 import type { JournalSlotType } from '../constants/journal.constants'
 import type { OrderSummary, PlaceholderValue } from '../types/order.types'
 import type { StoredLocalDraft } from '../utils/local-draft-storage.util'
+import { GUEST_RETENTION_NOTE } from '../constants/retention-copy'
 
 const props = defineProps<{
   open: boolean
@@ -147,7 +149,19 @@ function formatDate(iso: string): string {
   font-size: $font-size-body-sm;
   color: $text-secondary;
   text-align: center;
+  margin: 0 0 $spacing-3;
+
+  &:not(:has(+ .resume-draft__retention)) {
+    margin-bottom: $spacing-6;
+  }
+}
+
+.resume-draft__retention {
   margin: 0 0 $spacing-6;
+  font-size: $font-size-caption;
+  line-height: 1.45;
+  color: $text-secondary;
+  text-align: center;
 }
 
 .resume-draft__list {

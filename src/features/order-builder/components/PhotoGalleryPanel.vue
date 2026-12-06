@@ -28,6 +28,7 @@
       <p v-if="uploading" class="photo-gallery__upload-progress">
         Загружено {{ uploadedCount }} из {{ uploadTotal }}
       </p>
+      <p v-if="store.isLocalDraft" class="photo-gallery__retention">{{ GUEST_RETENTION_NOTE }}</p>
       <PhotoUploadFormatsHint />
       <PhotoUploadErrorList :messages="uploadErrors" />
 
@@ -116,6 +117,7 @@ import PrintResolutionBadge from '@/modules/editor/components/PrintResolutionBad
 import { useUploadResolutionWarning } from '@/modules/editor/composables/use-upload-resolution-warning'
 import { uploadResolutionMessage } from '@/modules/editor/utils/print-resolution.util'
 import PhotoUploadFormatsHint from './PhotoUploadFormatsHint.vue'
+import { GUEST_RETENTION_NOTE } from '../constants/retention-copy'
 import PhotoUploadErrorList from './PhotoUploadErrorList.vue'
 
 const route = useRoute()
@@ -351,6 +353,14 @@ onMounted(loadPhotos)
   margin: $spacing-1 0 0;
   font-size: $font-size-caption;
   color: $text-muted;
+}
+
+.photo-gallery__retention {
+  margin: $spacing-3 0 0;
+  font-size: $font-size-caption;
+  line-height: 1.45;
+  color: $text-secondary;
+  text-align: center;
 }
 
 .photo-gallery__upload {

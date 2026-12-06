@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import {
   adminJwtConfig,
@@ -31,6 +32,7 @@ import { AdminPromoCodesModule } from './modules/admin-promo-codes/admin-promo-c
 import { AdminSettingsModule } from './modules/admin-settings/admin-settings.module';
 import { DeliveryCdekModule } from './modules/delivery-cdek/delivery-cdek.module';
 import { FilesModule } from './modules/files/files.module';
+import { StorageCleanupModule } from './modules/storage-cleanup/storage-cleanup.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { HealthModule } from './modules/health/health.module';
 
@@ -69,6 +71,8 @@ import { HealthModule } from './modules/health/health.module';
     // -------------------------------------------------------------------------
     ThrottlerModule.forRoot([{ ttl: 10_000, limit: 100 }]),
 
+    ScheduleModule.forRoot(),
+
     // -------------------------------------------------------------------------
     // Feature modules
     // -------------------------------------------------------------------------
@@ -89,6 +93,7 @@ import { HealthModule } from './modules/health/health.module';
     AdminSettingsModule,
     DeliveryCdekModule,
     FilesModule,
+    StorageCleanupModule,
     PaymentsModule,
     HealthModule,
   ],

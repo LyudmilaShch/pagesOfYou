@@ -816,6 +816,11 @@ model Order {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
+  /// Поставлено фоновой очисткой, когда оформленный заказ старше года: внутренние страницы,
+  /// ответы и файлы удалены. Остаются сама строка и слот COVER (с его фото), чтобы карточка
+  /// в кабинете и админке по-прежнему показывала обложку.
+  archivedAt DateTime?
+
   // Relations
   user          User           @relation(fields: [userId], references: [id])
   magazineType  MagazineType   @relation(fields: [magazineTypeId], references: [id])
@@ -829,8 +834,10 @@ model Order {
 
   @@index([userId, status])
   @@index([status, createdAt])
+  @@index([status, updatedAt])
   @@index([userId, deletedAt])
   @@index([deletedAt])
+  @@index([archivedAt])
   @@map("orders")
 }
 

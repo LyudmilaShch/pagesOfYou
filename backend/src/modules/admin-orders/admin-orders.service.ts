@@ -1,10 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database';
 import { resolveAssetUrl } from '../../common/utils/asset-url.util';
 import { normalizeCanvasData } from '../../shared/types/canvas-data.types';
 import { FilesService } from '../files/files.service';
+import { availableUntil } from '../storage-cleanup/retention.rules';
 import type { GetOrdersQueryDto } from './dto/get-orders-query.dto';
 import type { UploadOrderPhotoDto } from './dto/upload-order-photo.dto';
 import type { SaveJournalPageCanvasDto } from '../orders/dto/save-journal-page-canvas.dto';
@@ -20,6 +21,7 @@ const MAGAZINE_PAGE_SUMMARY = {
 const LIST_INCLUDE = {
   user: { select: { id: true, phone: true, name: true } },
   magazineType: { select: { id: true, name: true, coverImage: true } },
+  payments: { select: { id: true }, take: 1 },
 } satisfies Prisma.OrderInclude;
 
 const DETAIL_INCLUDE = {
@@ -34,6 +36,7 @@ const DETAIL_INCLUDE = {
       placeholderValues: true,
     },
   },
+  payments: { select: { id: true }, take: 1 },
 } satisfies Prisma.OrderInclude;
 
 const JOURNAL_PAGE_INCLUDE = {
@@ -43,7 +46,11 @@ const JOURNAL_PAGE_INCLUDE = {
 } satisfies Prisma.JournalPageInclude;
 
 export interface PaginatedAdminOrders {
-  items: Array<Prisma.OrderGetPayload<{ include: typeof LIST_INCLUDE }>>;
+  items: Array<
+    Omit<Prisma.OrderGetPayload<{ include: typeof LIST_INCLUDE }>, 'payments'> & {
+      availableUntil: string | null;
+    }
+  >;
   total: number;
   page: number;
   limit: number;
@@ -65,8 +72,11 @@ export class AdminOrdersService {
 
     const where: Prisma.OrderWhereInput = {
       deletedAt: null,
-      // Default view is "placed orders" — a customer still shopping (DRAFT) isn't an order yet.
-      status: query.status ?? { not: OrderStatus.DRAFT },
+      // Default view is placed orders, plus anything already archived (a draft that had a payment
+      // can be archived too, and should not disappear from this list).
+      ...(query.status
+        ? { status: query.status }
+        : { OR: [{ status: { not: OrderStatus.DRAFT } }, { archivedAt: { not: null } }] }),
       ...(query.search
         ? {
             user: {
@@ -87,7 +97,7 @@ export class AdminOrdersService {
     ]);
 
     return {
-      items: items.map((item) => this.withResolvedAssets(item)),
+      items: items.map((item) => this.presentOrder(item)),
       total,
       page,
       limit,
@@ -133,13 +143,13 @@ export class AdminOrdersService {
       throw new NotFoundException(`Order "${id}" not found.`);
     }
 
-    return this.withResolvedAssets(order);
+    return this.presentOrder(order);
   }
 
   /** Full document (pageSnapshot + placeholderValues) for a single journal page — used to open a
    * placed order's spread in the same advanced per-element editor the customer used. */
   async getJournalPage(orderId: string, journalPageId: string) {
-    await this.ensureOrderExists(orderId);
+    this.assertNotArchived(await this.ensureOrderExists(orderId));
 
     const journalPage = await this.prisma.journalPage.findFirst({
       where: { id: journalPageId, orderId },
@@ -158,6 +168,7 @@ export class AdminOrdersService {
    * has already submitted), only blocked once the order is cancelled. */
   async saveJournalPageCanvas(orderId: string, journalPageId: string, dto: SaveJournalPageCanvasDto) {
     const order = await this.ensureOrderExists(orderId);
+    this.assertNotArchived(order);
 
     if (order.status === OrderStatus.CANCELLED) {
       throw new BadRequestException('Cannot edit a cancelled order.');
@@ -188,19 +199,22 @@ export class AdminOrdersService {
    * builds from, so an admin reviewing/fixing a design can see and reuse exactly what they
    * uploaded. */
   async listPhotos(orderId: string) {
-    await this.ensureOrderExists(orderId);
+    this.assertNotArchived(await this.ensureOrderExists(orderId));
     return this.filesService.listForAdmin(orderId);
   }
 
   async uploadPhoto(orderId: string, file: Express.Multer.File | undefined, dto: UploadOrderPhotoDto) {
+    this.assertNotArchived(await this.ensureOrderExists(orderId));
     return this.filesService.registerAdminUpload(orderId, file, dto);
   }
 
   async setPhotoFavorite(orderId: string, fileId: string, isFavorite: boolean) {
+    this.assertNotArchived(await this.ensureOrderExists(orderId));
     return this.filesService.setFavoriteForAdmin(orderId, fileId, isFavorite);
   }
 
   async deletePhoto(orderId: string, fileId: string): Promise<void> {
+    this.assertNotArchived(await this.ensureOrderExists(orderId));
     await this.filesService.deleteForAdmin(orderId, fileId);
   }
 
@@ -212,6 +226,39 @@ export class AdminOrdersService {
     }
 
     return order;
+  }
+
+  private assertNotArchived(order: { archivedAt: Date | null }): void {
+    if (order.archivedAt) {
+      throw new GoneException('Срок хранения истёк. Файлы журнала удалены, доступна только обложка.');
+    }
+  }
+
+  private presentOrder<T extends {
+    status: OrderStatus;
+    deletedAt: Date | null;
+    archivedAt: Date | null;
+    submittedAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+    payments?: Array<{ id: string }>;
+  }>(order: T) {
+    const paymentCount = order.payments?.length ?? 0;
+    const rest = { ...order };
+    delete rest.payments;
+    return {
+      ...this.withResolvedAssets(rest),
+      availableUntil:
+        availableUntil({
+          status: rest.status,
+          deletedAt: rest.deletedAt,
+          archivedAt: rest.archivedAt,
+          submittedAt: rest.submittedAt,
+          createdAt: rest.createdAt,
+          updatedAt: rest.updatedAt,
+          paymentCount,
+        })?.toISOString() ?? null,
+    };
   }
 
   private withResolvedJournalPage<T extends Record<string, unknown>>(journalPage: T): T {
