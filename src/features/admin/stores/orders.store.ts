@@ -4,6 +4,7 @@ import {
   adminOrdersApi,
   type AdminOrderDetail,
   type AdminOrderListItem,
+  type AdminOrderStatus,
   type AdminOrdersQuery,
 } from '@/shared/api/admin/orders.api'
 
@@ -30,6 +31,22 @@ export const useAdminOrdersStore = defineStore('adminOrders', () => {
       throw err
     } finally {
       loading.value = false
+    }
+  }
+
+  async function updateStatus(
+    id: string,
+    status: AdminOrderStatus,
+  ): Promise<void> {
+    const updated = await adminOrdersApi.updateStatus(id, status)
+    current.value = updated
+    const index = items.value.findIndex((item) => item.id === id)
+    if (index !== -1) {
+      items.value[index] = {
+        ...items.value[index],
+        status: updated.status,
+        fulfillment: updated.fulfillment,
+      }
     }
   }
 
@@ -64,5 +81,6 @@ export const useAdminOrdersStore = defineStore('adminOrders', () => {
     loadingCurrent,
     loadOrders,
     loadOrder,
+    updateStatus,
   }
 })

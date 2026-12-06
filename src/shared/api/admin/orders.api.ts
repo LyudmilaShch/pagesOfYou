@@ -2,21 +2,11 @@ import { adminHttp } from '@/features/admin/api/admin-http'
 import { resolveAssetUrl } from '@/shared/config/assets'
 import type { BackendResponse } from '@/types/api.types'
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
-import type { PlaceholderValue } from '@/features/order-builder/types/order.types'
+import type { OrderStatus } from '@/features/order-builder/constants/order-status.constants'
+import type { OrderFulfillment, PlaceholderValue } from '@/features/order-builder/types/order.types'
 
-export type AdminOrderStatus =
-  | 'DRAFT'
-  | 'SUBMITTED'
-  | 'PAYMENT_PENDING'
-  | 'PAYMENT_FAILED'
-  | 'PAID'
-  | 'IN_DESIGN'
-  | 'DESIGN_REVIEW'
-  | 'APPROVED'
-  | 'PRINTING'
-  | 'SHIPPED'
-  | 'DELIVERED'
-  | 'CANCELLED'
+/** Real Prisma `OrderStatus`, including the retired design statuses and `READY`. */
+export type AdminOrderStatus = OrderStatus
 
 export interface AdminOrderCustomer {
   id: string
@@ -34,6 +24,8 @@ export interface AdminOrderMagazineType {
 export interface AdminOrderListItem {
   id: string
   status: AdminOrderStatus
+  /** «Только макет» / «С печатью». Empty until the customer chooses on the last step. */
+  fulfillment: OrderFulfillment | null
   /** Prisma Decimal serialises as string over JSON */
   totalPrice: string | null
   currency: string
@@ -145,11 +137,10 @@ function withResolvedDetail(item: AdminOrderDetail): AdminOrderDetail {
   }
 }
 
-/** Real Prisma `OrderStatus` values only — unlike `AdminOrderStatus`, no synthetic
- * `PAYMENT_FAILED` (that's derived from Payment records, never an actual Order.status). */
+/** Counts for every Prisma `OrderStatus`, including retired design statuses and `READY`. */
 export interface AdminOrderStats {
   total: number
-  byStatus: Record<Exclude<AdminOrderStatus, 'PAYMENT_FAILED'>, number>
+  byStatus: Record<AdminOrderStatus, number>
 }
 
 export const adminOrdersApi = {
@@ -170,6 +161,14 @@ export const adminOrdersApi = {
 
   async getOne(id: string): Promise<AdminOrderDetail> {
     const { data } = await adminHttp.get<BackendResponse<AdminOrderDetail>>(`/admin/orders/${id}`)
+    return withResolvedDetail(data.data)
+  },
+
+  async updateStatus(id: string, status: AdminOrderStatus): Promise<AdminOrderDetail> {
+    const { data } = await adminHttp.patch<BackendResponse<AdminOrderDetail>>(
+      `/admin/orders/${id}/status`,
+      { status },
+    )
     return withResolvedDetail(data.data)
   },
 

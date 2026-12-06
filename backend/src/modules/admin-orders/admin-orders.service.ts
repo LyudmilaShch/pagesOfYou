@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { OrderStatus, Prisma } from '@prisma/client';
+import { OrderEventType, OrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database';
 import { resolveAssetUrl } from '../../common/utils/asset-url.util';
 import { normalizeCanvasData } from '../../shared/types/canvas-data.types';
@@ -8,6 +8,7 @@ import { FilesService } from '../files/files.service';
 import type { GetOrdersQueryDto } from './dto/get-orders-query.dto';
 import type { UploadOrderPhotoDto } from './dto/upload-order-photo.dto';
 import type { SaveJournalPageCanvasDto } from '../orders/dto/save-journal-page-canvas.dto';
+import { isAllowedOrderStatus, nextStatusTimestamps } from './order-status.rules';
 
 const MAGAZINE_PAGE_SUMMARY = {
   id: true,
@@ -134,6 +135,51 @@ export class AdminOrdersService {
     }
 
     return this.withResolvedAssets(order);
+  }
+
+  /**
+   * Free choice among the statuses allowed for this order's fulfillment (layout vs print).
+   * `DRAFT` is allowed so the customer can edit again. A no-op when the status does not change.
+   * `paidAt` is filled on the way into a paid-or-later status and then kept. `completedAt` is
+   * set only for `READY` / `DELIVERED` and cleared on any other status.
+   */
+  async updateStatus(id: string, status: OrderStatus, actorId: string) {
+    const order = await this.ensureOrderExists(id);
+
+    if (order.status === status) {
+      return this.findOne(id);
+    }
+
+    if (!isAllowedOrderStatus(order.fulfillment, status)) {
+      throw new BadRequestException('Этот статус недоступен для данного типа заказа.');
+    }
+
+    const timestamps = nextStatusTimestamps(
+      status,
+      { paidAt: order.paidAt, completedAt: order.completedAt },
+      new Date(),
+    );
+
+    await this.prisma.$transaction([
+      this.prisma.order.update({
+        where: { id },
+        data: {
+          status,
+          paidAt: timestamps.paidAt,
+          completedAt: timestamps.completedAt,
+        },
+      }),
+      this.prisma.orderEvent.create({
+        data: {
+          orderId: id,
+          type: OrderEventType.STATUS_CHANGED,
+          actorId,
+          metadata: { from: order.status, to: status, actorId },
+        },
+      }),
+    ]);
+
+    return this.findOne(id);
   }
 
   /** Full document (pageSnapshot + placeholderValues) for a single journal page — used to open a
