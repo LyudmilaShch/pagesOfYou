@@ -30,6 +30,20 @@ interface CatalogMagazineType {
   printPricePerExtraSpread: string | null
   badgeType: string | null
   badgeText: string | null
+  tags?: string[] | null
+  oldPrintPrice: string | null
+  printLeadTime: string | null
+  layoutLeadTime: string | null
+  printFormat: string | null
+  layoutFormat: string | null
+  printMaterial: string | null
+  layoutMaterial: string | null
+  printVariantDescription: string | null
+  layoutVariantDescription: string | null
+  deliveryPriceFrom: string | null
+  layoutDeliveryNote: string | null
+  priceExplanation: string | null
+  priceExplanationDetails: string | null
   sortOrder: number
   seoTitle: string | null
   seoDescription: string | null
@@ -55,6 +69,20 @@ function toDomain(item: CatalogMagazineType): MagazineType {
     printPricePerExtraSpread: toNum(item.printPricePerExtraSpread),
     badgeType: item.badgeType as MagazineType['badgeType'],
     badgeText: item.badgeText,
+    tags: item.tags ?? [],
+    oldPrintPrice: toNum(item.oldPrintPrice),
+    printLeadTime: item.printLeadTime,
+    layoutLeadTime: item.layoutLeadTime,
+    printFormat: item.printFormat,
+    layoutFormat: item.layoutFormat,
+    printMaterial: item.printMaterial,
+    layoutMaterial: item.layoutMaterial,
+    printVariantDescription: item.printVariantDescription,
+    layoutVariantDescription: item.layoutVariantDescription,
+    deliveryPriceFrom: toNum(item.deliveryPriceFrom),
+    layoutDeliveryNote: item.layoutDeliveryNote,
+    priceExplanation: item.priceExplanation,
+    priceExplanationDetails: item.priceExplanationDetails,
     sortOrder: item.sortOrder,
   }
 }

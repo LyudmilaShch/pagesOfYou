@@ -26,6 +26,24 @@ export interface MagazineType {
   badgeType: BadgeType | null
   /** Произвольный текст бейджа (приоритет над стандартным) */
   badgeText: string | null
+  /** Короткие плашки в модалке шага 1 */
+  tags: string[]
+  /** Старая цена печати — перечёркивается, если выше printPrice */
+  oldPrintPrice: number | null
+  printLeadTime: string | null
+  layoutLeadTime: string | null
+  printFormat: string | null
+  layoutFormat: string | null
+  printMaterial: string | null
+  layoutMaterial: string | null
+  printVariantDescription: string | null
+  layoutVariantDescription: string | null
+  /** Подсказка «Доставка от … ₽». Не расчёт доставки. */
+  deliveryPriceFrom: number | null
+  /** Плашка электронного варианта, например «Бесплатно» */
+  layoutDeliveryNote: string | null
+  priceExplanation: string | null
+  priceExplanationDetails: string | null
   /** Порядок отображения */
   sortOrder?: number
 }

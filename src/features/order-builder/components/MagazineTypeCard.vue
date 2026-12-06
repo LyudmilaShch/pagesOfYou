@@ -27,20 +27,28 @@
         :aria-label="type.name"
       />
 
-      <!-- Marketing badge — top-left -->
       <transition name="type-badge">
         <div
-          v-if="displayBadgeText"
-          :class="['magazine-card__type-badge', `magazine-card__type-badge--${(type.badgeType ?? '').toLowerCase()}`]"
-          aria-hidden="true"
+          v-if="badge"
+          :class="[
+            'magazine-card__type-badge',
+            `magazine-card__type-badge--${badge.tone}`,
+            `magazine-card__type-badge--${badge.placement}`,
+          ]"
         >
-          {{ displayBadgeText }}
+          <v-icon size="14" aria-hidden="true">{{ badge.icon }}</v-icon>
+          {{ badge.text }}
         </div>
       </transition>
 
-      <!-- Selected check badge — top-right -->
+      <!-- Selected check sits on the corner the marketing badge does not use. -->
       <transition name="badge">
-        <div v-if="isSelected" class="magazine-card__sel-badge" aria-hidden="true">
+        <div
+          v-if="isSelected"
+          class="magazine-card__sel-badge"
+          :class="badge?.placement === 'right' ? 'magazine-card__sel-badge--left' : 'magazine-card__sel-badge--right'"
+          aria-hidden="true"
+        >
           <v-icon size="16" color="white">mdi-check</v-icon>
         </div>
       </transition>
@@ -49,26 +57,8 @@
     <!-- Text -->
     <div class="magazine-card__body">
       <h3 class="magazine-card__name">{{ type.name }}</h3>
-      <p class="magazine-card__description">{{ type.description }}</p>
-
-      <!-- Price block -->
-      <div v-if="type.basePrice" class="magazine-card__price-block">
-        <!-- With old price: strikethrough + discount -->
-        <template v-if="type.oldPrice">
-          <div class="magazine-card__price-row">
-            <span class="magazine-card__old-price">{{ formatPrice(type.oldPrice) }}</span>
-            <span v-if="discountPercent" class="magazine-card__discount">−{{ discountPercent }}%</span>
-          </div>
-          <span class="magazine-card__price magazine-card__price--sale">
-            {{ formatPrice(type.basePrice) }}
-          </span>
-        </template>
-
-        <!-- Without old price: just the price -->
-        <template v-else>
-          <span class="magazine-card__price">{{ formatPrice(type.basePrice) }}</span>
-        </template>
-      </div>
+      <p v-if="type.description" class="magazine-card__description">{{ type.description }}</p>
+      <MagazineOffers v-if="offers.length" :offers="offers" layout="columns" />
     </div>
   </article>
 </template>
@@ -76,7 +66,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { resolveAssetUrl } from '@/shared/config/assets'
-import type { MagazineType, BadgeType } from '../types/magazine-type'
+import type { MagazineType } from '../types/magazine-type'
+import { magazineBadge, magazineOffers } from '../utils/magazine-catalog-display.util'
+import MagazineOffers from './MagazineOffers.vue'
 
 interface Props {
   type: MagazineType
@@ -87,38 +79,8 @@ const props = withDefaults(defineProps<Props>(), { isSelected: false })
 defineEmits<{ select: [type: MagazineType] }>()
 
 const coverImageUrl = computed(() => resolveAssetUrl(props.type.image))
-
-// ── Badge ─────────────────────────────────────────────────────────────────────
-
-const BADGE_LABELS: Record<BadgeType, string> = {
-  TOP: 'Топ продаж',
-  NEW: 'Новинка',
-  SALE: 'Скидка',
-  POPULAR: 'Популярный',
-  LIMITED: 'Ограниченная серия',
-}
-
-const displayBadgeText = computed<string | null>(() => {
-  if (!props.type.badgeType && !props.type.badgeText) return null
-  return props.type.badgeText || (props.type.badgeType ? BADGE_LABELS[props.type.badgeType] : null)
-})
-
-// ── Price ─────────────────────────────────────────────────────────────────────
-
-const discountPercent = computed<number | null>(() => {
-  if (!props.type.oldPrice || !props.type.basePrice) return null
-  const pct = Math.round((1 - props.type.basePrice / props.type.oldPrice) * 100)
-  return pct > 0 ? pct : null
-})
-
-const priceFormatter = new Intl.NumberFormat('ru-RU', {
-  style: 'decimal',
-  maximumFractionDigits: 0,
-})
-
-function formatPrice(value: number): string {
-  return `${priceFormatter.format(value)} ₽`
-}
+const badge = computed(() => magazineBadge(props.type))
+const offers = computed(() => magazineOffers(props.type))
 </script>
 
 <style scoped lang="scss">
@@ -200,58 +162,59 @@ function formatPrice(value: number): string {
     }
   }
 
-  // ── Marketing badge (type) — top-left ──────────────────────────────────────
+  // Compact pill over the cover. Promo sits top-left, bestseller top-right.
   &__type-badge {
     position: absolute;
-    top: 12px;
-    left: -2px; // slightly overhangs for a "tag" feel
-    padding: 4px 10px 4px 12px;
-    border-radius: 0 $radius-sm $radius-sm 0;
+    top: $spacing-3;
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-1;
+    z-index: 1;
+    max-width: calc(100% - #{$spacing-12} - #{$spacing-2});
+    padding: $spacing-1 $spacing-3 $spacing-1 $spacing-2;
+    border-radius: 9999px;
     font-family: $font-family-body;
-    font-size: 11px;
-    font-weight: $font-weight-bold;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    line-height: 1.3;
-    color: #fff;
-    box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.25);
+    font-size: $font-size-caption;
+    font-weight: $font-weight-semibold;
+    line-height: $line-height-caption;
+    box-shadow: $shadow-sm;
 
-    // Default fallback
-    background: #1A1A1A;
-
-    // ── Per-type solid colours ──────────────────────────────────────────────
-    // TOP — rich black, gold accent shimmer
-    &--top {
-      background: #1A1A1A;
-      box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.35);
+    &--left {
+      left: $spacing-3;
     }
 
-    // NEW — vivid emerald
-    &--new {
-      background: #00875A;
+    &--right {
+      right: $spacing-3;
     }
 
-    // SALE — bold crimson
-    &--sale {
-      background: #D32F2F;
+    // «Акция» — brand pink, white type.
+    &--promo {
+      background: $accent;
+      color: $text-inverse;
     }
 
-    // POPULAR — deep amber
-    &--popular {
-      background: #E65100;
+    // «Хит продаж» — closest warm fill in the theme (warning tinted over the card).
+    &--hit {
+      background: rgba(var(--v-theme-warning), 0.22);
+      color: $text-primary;
     }
 
-    // LIMITED — rich violet
-    &--limited {
-      background: #6A1B9A;
+    &--soft {
+      background: $accent-tint;
+      color: $text-primary;
+    }
+
+    &--ink {
+      background: $black;
+      color: $text-inverse;
     }
   }
 
-  // ── Selected checkmark badge — top-right ────────────────────────────────────
+  // ── Selected checkmark. Opposite corner from a right-hand marketing pill. ──
   &__sel-badge {
     position: absolute;
-    top: 12px;
-    right: 12px;
+    top: $spacing-3;
+    z-index: 2;
     width: 28px;
     height: 28px;
     border-radius: 50%;
@@ -259,7 +222,15 @@ function formatPrice(value: number): string {
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 2px 8px rgba($black, 0.3);
+    box-shadow: $shadow-sm;
+
+    &--right {
+      right: $spacing-3;
+    }
+
+    &--left {
+      left: $spacing-3;
+    }
   }
 
   // ── Text ───────────────────────────────────────────────────────────────────
@@ -308,54 +279,9 @@ function formatPrice(value: number): string {
     @include tablet-only {
       -webkit-line-clamp: 2;
     }
-  }
 
-  // ── Price block ─────────────────────────────────────────────────────────────
-  &__price-block {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-top: $spacing-2;
-    padding-top: $spacing-2;
-    border-top: 1px solid $border-light;
-  }
-
-  &__price-row {
-    display: flex;
-    align-items: center;
-    gap: $spacing-2;
-  }
-
-  &__old-price {
-    font-family: $font-family-body;
-    font-size: $font-size-caption;
-    font-variant-numeric: tabular-nums;
-    color: $text-muted;
-    text-decoration: line-through;
-  }
-
-  &__discount {
-    font-family: $font-family-body;
-    font-size: 10px;
-    font-weight: $font-weight-bold;
-    letter-spacing: 0.04em;
-    color: #fff;
-    background: #D32F2F;
-    border-radius: $radius-xs;
-    padding: 2px 6px;
-    white-space: nowrap;
-  }
-
-  &__price {
-    font-family: $font-family-body;
-    font-size: $font-size-body-sm;
-    font-weight: $font-weight-semibold;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.01em;
-    color: $text-primary;
-
-    &--sale {
-      font-size: $font-size-body;
+    @include mobile-only {
+      -webkit-line-clamp: 2;
     }
   }
 }

@@ -504,17 +504,17 @@ const headers = [
 ]
 
 const BADGE_OPTIONS: { value: BadgeType; title: string }[] = [
-  { value: 'TOP', title: 'Топ продаж' },
+  { value: 'TOP', title: 'Хит продаж' },
   { value: 'NEW', title: 'Новинка' },
-  { value: 'SALE', title: 'Скидка' },
+  { value: 'SALE', title: 'Акция' },
   { value: 'POPULAR', title: 'Популярный' },
   { value: 'LIMITED', title: 'Ограниченная серия' },
 ]
 
 const BADGE_LABELS: Record<BadgeType, string> = {
-  TOP: 'Топ продаж',
+  TOP: 'Хит продаж',
   NEW: 'Новинка',
-  SALE: 'Скидка',
+  SALE: 'Акция',
   POPULAR: 'Популярный',
   LIMITED: 'Ограниченная серия',
 }
