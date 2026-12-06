@@ -2127,13 +2127,23 @@ onBeforeUnmount(() => {
     }
   }
 
-  // ~one page of this strip's height, plus a sliver. Wider than that and the
-  // height-capped scale fits both halves side by side again.
+  // The strip stays full width (same stage as the spread). Page mode's own
+  // scale only grows until the frame fills the strip HEIGHT, so a 360px-wide
+  // window still holds both halves. A window about one page wide lets that
+  // scale clip the other half down to a sliver, the way the phone does.
   .photo-upload-page__book-column--page-mode {
-    width: min(100%, 360px);
-    margin-inline: auto;
+    width: 100%;
+    margin-inline: 0;
     height: 440px;
     min-height: 0;
+
+    :deep(.questionnaire-book--fit-height .questionnaire-book__perspective) {
+      width: 230px;
+      max-width: 100%;
+      margin-inline: auto;
+      align-self: center;
+      overflow: hidden;
+    }
   }
 
   // Formats hint and «С телефона» live under the book. The body scrolls, and
