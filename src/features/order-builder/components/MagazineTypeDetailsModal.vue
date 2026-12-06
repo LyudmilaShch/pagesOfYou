@@ -138,12 +138,17 @@ function onVisibility(value: boolean): void {
   display: flex;
   flex-direction: column;
   gap: $spacing-4;
+  // Stay inside the dialog (overlay + panel padding) and scroll the rest.
+  // Children do not shrink, so an open accordion keeps its text and «Подробнее».
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: calc(100dvh - #{$spacing-20} - #{$spacing-8});
   overflow-y: auto;
-  max-height: calc(100dvh - #{$spacing-20});
-  padding-right: $spacing-1;
+  overscroll-behavior: contain;
+  padding-bottom: $spacing-4;
 
-  @include mobile-only {
-    max-height: calc(100dvh - #{$spacing-16} - #{$spacing-6});
+  > * {
+    flex-shrink: 0;
   }
 }
 
@@ -223,6 +228,8 @@ function onVisibility(value: boolean): void {
 }
 
 .details__note {
+  // Rounded corners only. flex-shrink stays 0 (set on every child) so the open
+  // body is not squeezed out of a short pane — the pane scrolls instead.
   overflow: hidden;
   background: $accent-tint;
   border-radius: $radius-md;

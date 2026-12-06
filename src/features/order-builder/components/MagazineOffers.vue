@@ -147,11 +147,68 @@ withDefaults(
   color: $text-secondary;
 }
 
-.offers--columns .offers__description {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+// Tablet and desktop columns are wide enough for a short clamp. Phones stack the
+// variants instead (below) and show the whole sentence.
+@include tablet-up {
+  .offers--columns .offers__description {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+// A phone card is ~170px wide. Two columns break «С печатью» and the metadata
+// mid-word, so each variant takes the full card width and wraps on spaces.
+@include mobile-only {
+  .offers--columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: $spacing-3;
+  }
+
+  .offers--columns .offers__item + .offers__item {
+    padding-top: $spacing-3;
+    border-top: 1px solid $border-light;
+  }
+
+  // Title on its own line: a shared row with the price is narrower than «С печатью».
+  .offers--columns .offers__head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: $spacing-1;
+  }
+
+  .offers--columns .offers__prices {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: $spacing-2;
+    text-align: left;
+  }
+
+  .offers--columns .offers__item {
+    display: flex;
+    flex-direction: column;
+  }
+
+  // Metadata sits under the price. The sentence follows in full, without an ellipsis.
+  .offers--columns .offers__lines {
+    order: 1;
+    gap: $spacing-1;
+    margin-top: $spacing-2;
+  }
+
+  .offers--columns .offers__description {
+    order: 2;
+    display: block;
+    overflow: visible;
+    margin-top: $spacing-2;
+  }
+
+  .offers--columns .offers__chip {
+    order: 3;
+  }
 }
 
 .offers__prices {

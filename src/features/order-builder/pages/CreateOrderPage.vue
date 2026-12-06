@@ -818,7 +818,9 @@ async function handleNext(): Promise<void> {
   padding-block: $spacing-12 $spacing-16;
 
   @include mobile-only {
-    padding-block: $spacing-8 160px; // extra space for fixed bottom bar
+    padding-top: $spacing-6;
+    // Fixed bar is ~80px. The extra space lets the last line of a card scroll clear of it.
+    padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
   }
 
   @include tablet-only {
@@ -838,7 +840,7 @@ async function handleNext(): Promise<void> {
   margin-bottom: $spacing-16;
 
   @include mobile-only {
-    margin-bottom: $spacing-12;
+    margin-bottom: $spacing-4;
   }
 
   @include tablet-only {

@@ -241,6 +241,10 @@ const offers = computed(() => magazineOffers(props.type))
     gap: $spacing-1;
     flex: 1;
 
+    @include mobile-only {
+      padding: $spacing-3;
+    }
+
     @include tablet-up {
       padding: $spacing-4 $spacing-4 $spacing-6;
     }
