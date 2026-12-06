@@ -2019,13 +2019,28 @@ defineExpose({ flip, toggleViewFormat })
   }
 }
 
-@include tablet-portrait {
+@include tablet-only {
   .questionnaire-book__btn-label-full {
     display: none;
   }
 
   .questionnaire-book__btn-label-short {
     display: inline;
+  }
+
+  .questionnaire-book__counter {
+    min-width: 0;
+  }
+
+  .questionnaire-book__toolbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .questionnaire-book__reorder-btn {
+    gap: 3px;
+    padding: 4px 10px;
+    font-size: 12px;
   }
 }
 

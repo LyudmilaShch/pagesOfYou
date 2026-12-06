@@ -131,6 +131,7 @@ const handleOverlayClick = () => {
   align-items: center;
   justify-content: center;
   padding: $spacing-4;
+  overflow: auto;
   background-color: rgba($black, 0.55);
   backdrop-filter: blur(2px);
 
@@ -142,6 +143,9 @@ const handleOverlayClick = () => {
     position: relative;
     display: flex;
     flex-direction: column;
+    // auto margins keep a short dialog centered, and keep a tall one reachable
+    // when the overlay scrolls (flex centering alone clips the top).
+    margin: auto;
     width: min(100%, 960px);
     max-height: calc(100dvh - #{$spacing-4} * 2);
     overflow: hidden;
@@ -180,6 +184,7 @@ const handleOverlayClick = () => {
 
     &--bare {
       width: min(100%, 440px);
+      margin: auto;
       padding: 0;
       overflow: visible;
       background-color: transparent;

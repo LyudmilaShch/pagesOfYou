@@ -1449,6 +1449,8 @@ onUnmounted(() => {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .questionnaire-page__topbar-inner {
@@ -1519,6 +1521,7 @@ onUnmounted(() => {
   }
 
   @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .questionnaire-page__stepper-item {
@@ -1539,6 +1542,7 @@ onUnmounted(() => {
     background: $border-default;
 
     @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -1597,6 +1601,7 @@ onUnmounted(() => {
   }
 
   @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .questionnaire-page__stepper-label {
@@ -1615,6 +1620,7 @@ onUnmounted(() => {
   }
 
   @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 .questionnaire-page__brand {
@@ -2003,6 +2009,8 @@ onUnmounted(() => {
   backdrop-filter: blur(12px);
   border-top: 1px solid $border-light;
   padding-block: $spacing-4;
+
+  @include tablet-landscape-actions;
 }
 
 // Floats right above the bar: just the missing-photos pill (when shown) — kept off the main bar
@@ -2064,15 +2072,27 @@ onUnmounted(() => {
 
   .questionnaire-page__book-column {
     flex: 0 0 auto;
-    height: 260px;
+    // Same strip as the photo step in this portrait viewport.
+    height: min(52dvh, 520px);
+    min-height: 380px;
     width: 100%;
     border-right: none;
     border-bottom: 1px solid $border-light;
     padding: $spacing-3 $spacing-4;
+    display: flex;
+    flex-direction: column;
     align-items: stretch;
 
     &::before {
       display: none;
+    }
+
+    :deep(.questionnaire-book) {
+      flex: 1 1 auto;
+      align-self: stretch;
+      width: 100%;
+      height: auto;
+      min-height: 0;
     }
   }
 
@@ -2092,6 +2112,12 @@ onUnmounted(() => {
 @include tablet-landscape {
   .questionnaire-page__book-column {
     flex-basis: 42%;
+  }
+
+  .questionnaire-page__btn-back,
+  .questionnaire-page__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
   }
 }
 
