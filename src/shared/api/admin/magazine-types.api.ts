@@ -23,6 +23,20 @@ export interface AdminMagazineType {
   printPricePerExtraSpread: string | null
   badgeType: BadgeType | null
   badgeText: string | null
+  tags: string[]
+  oldPrintPrice: string | null
+  printLeadTime: string | null
+  layoutLeadTime: string | null
+  printFormat: string | null
+  layoutFormat: string | null
+  printMaterial: string | null
+  layoutMaterial: string | null
+  printVariantDescription: string | null
+  layoutVariantDescription: string | null
+  deliveryPriceFrom: string | null
+  layoutDeliveryNote: string | null
+  priceExplanation: string | null
+  priceExplanationDetails: string | null
   isActive: boolean
   sortOrder: number
   seoTitle: string | null
@@ -58,7 +72,7 @@ export interface CreateMagazineTypePayload {
   description?: string
   coverImage?: string
   basePrice?: number
-  oldPrice?: number
+  oldPrice?: number | null
   includedSpreads?: number
   pricePerExtraFourPages?: number
   layoutPrice?: number
@@ -67,6 +81,20 @@ export interface CreateMagazineTypePayload {
   printPricePerExtraSpread?: number
   badgeType?: BadgeType
   badgeText?: string
+  tags?: string[]
+  oldPrintPrice?: number | null
+  printLeadTime?: string | null
+  layoutLeadTime?: string | null
+  printFormat?: string | null
+  layoutFormat?: string | null
+  printMaterial?: string | null
+  layoutMaterial?: string | null
+  printVariantDescription?: string | null
+  layoutVariantDescription?: string | null
+  deliveryPriceFrom?: number | null
+  layoutDeliveryNote?: string | null
+  priceExplanation?: string | null
+  priceExplanationDetails?: string | null
   isActive?: boolean
   sortOrder?: number
   seoTitle?: string

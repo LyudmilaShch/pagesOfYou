@@ -109,11 +109,17 @@
             :key="type.id"
             :type="type"
             :is-selected="store.selectedMagazineType?.id === type.id"
-            @select="store.selectMagazineType"
+            @select="onSelectType"
           />
         </div>
       </div>
     </main>
+
+    <MagazineTypeDetailsModal
+      :open="detailsOpen"
+      :type="store.selectedMagazineType"
+      @close="detailsOpen = false"
+    />
 
     <!-- ── Bottom action bar ──────────────────────────────────────────────── -->
     <footer class="create-order__actions">
@@ -200,6 +206,8 @@ import { useOrderBuilderStore } from '../stores/order-builder.store'
 import ConstructorTopMeta from '../components/ConstructorTopMeta.vue'
 import JournalDraftLimitModal from '../components/JournalDraftLimitModal.vue'
 import MagazineTypeCard from '../components/MagazineTypeCard.vue'
+import MagazineTypeDetailsModal from '../components/MagazineTypeDetailsModal.vue'
+import type { MagazineType } from '../types/magazine-type'
 import ResumeDraftModal from '../components/ResumeDraftModal.vue'
 import LoadingModal from '@/components/ui/LoadingModal.vue'
 
@@ -260,6 +268,12 @@ function goToStep(step: number): void {
 }
 
 const checkingDrafts = ref(true)
+const detailsOpen = ref(false)
+
+function onSelectType(type: MagazineType): void {
+  store.selectMagazineType(type)
+  detailsOpen.value = true
+}
 /** Set only by «Начать новый». The footer «Продолжить» then creates another journal.
  * Without this flag, that button reopens the journal already started for the selected type. */
 const startingNew = ref(false)
@@ -804,7 +818,9 @@ async function handleNext(): Promise<void> {
   padding-block: $spacing-12 $spacing-16;
 
   @include mobile-only {
-    padding-block: $spacing-8 160px; // extra space for fixed bottom bar
+    padding-top: $spacing-3;
+    // Fixed bar is about 80px. Extra room so the last, taller card can scroll fully above it.
+    padding-bottom: calc(184px + env(safe-area-inset-bottom, 0px));
   }
 
   @include tablet-only {
@@ -824,7 +840,7 @@ async function handleNext(): Promise<void> {
   margin-bottom: $spacing-16;
 
   @include mobile-only {
-    margin-bottom: $spacing-12;
+    margin-bottom: $spacing-2;
   }
 
   @include tablet-only {
@@ -836,6 +852,10 @@ async function handleNext(): Promise<void> {
 // "step 1 of 5"), same reasoning as QuestionnairePage.vue's own eyebrow removal.
 .create-order__eyebrow {
   margin-bottom: $spacing-2;
+
+  @include mobile-only {
+    margin-bottom: 0;
+  }
 }
 
 .create-order__title {
@@ -873,23 +893,28 @@ async function handleNext(): Promise<void> {
 // ── Grid ──────────────────────────────────────────────────────────────────────
 .create-order__grid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: $spacing-4;
+  // Phone: two-by-two, same content as the wider cards. Tracks stay equal and don't stretch
+  // a short catalog across the whole row on desktop.
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $spacing-3;
 
   // Columns match the 3:4 cover, so the card hugs the photo instead of
   // stretching across the row. Tracks start at the same left edge as the heading.
   @include tablet-portrait {
     grid-template-columns: repeat(2, min(280px, calc(34dvh * 3 / 4)));
     justify-content: start;
+    gap: $spacing-4;
   }
 
   @include tablet-landscape {
     grid-template-columns: repeat(3, clamp(148px, calc((100dvh - 500px) * 0.7), 188px));
     justify-content: start;
+    gap: $spacing-4;
   }
 
   @include desktop-up {
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(auto-fill, 260px);
+    justify-content: start;
     gap: $spacing-6;
   }
 }
