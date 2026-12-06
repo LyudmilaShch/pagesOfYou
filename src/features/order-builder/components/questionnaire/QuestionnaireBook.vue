@@ -694,7 +694,7 @@ const flapBackWindow = computed<{ left: string; width: string } | null>(() => {
   return windowFor(flapTargetPageId.value, direction === 'next' ? 'left' : 'right')
 })
 
-// Mirrors JournalStructurePanel.vue's own numbering: only SPREAD slots get a running count,
+// Only SPREAD slots get a running count,
 // COVER/BACK_COVER get their fixed label instead.
 const viewingLabel = computed(() => {
   const page = props.pages[viewingIndex.value]

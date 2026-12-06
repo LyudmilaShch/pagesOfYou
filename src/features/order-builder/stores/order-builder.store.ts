@@ -56,7 +56,7 @@ import {
 } from '../utils/journal-draft-limit.util'
 import { useErrorMessageModal } from '@/shared/composables/useErrorMessageModal'
 import { MIN_JOURNAL_SPREADS } from '../constants/journal.constants'
-import { normalizeCanvasData, type CanvasData } from '@/modules/editor/models/canvas-data.model'
+import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { isAiTextElement } from '@/modules/editor/models'
 import { flattenTree } from '@/modules/editor/utils/element-tree.util'
 import type { MagazineType } from '../types/magazine-type'
@@ -72,7 +72,6 @@ import {
   buildJournalPageSnapshot,
   countSpreadSlots,
   findTemplateById,
-  getJournalPageDisplayName,
   groupTemplatesByPageType,
   pickDefaultSpreadTemplate,
   toMagazinePageSummary,
@@ -363,9 +362,8 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
   }
 
   /** Entry point for "Продолжить" on the magazine-type picker — an authenticated user gets a real
-   * backend draft order immediately (so it's never lost and autosaves like any other order, see
-   * `JournalPageEditorPage.vue`'s `saveDocument`); a guest keeps today's in-memory local draft,
-   * mirrored to localStorage as they edit (see `loadLocalDraft`/local-mutation functions below). */
+   * backend draft order immediately; a guest keeps today's in-memory local draft, mirrored to
+   * localStorage as they edit (see `loadLocalDraft`/local-mutation functions below). */
   async function startDraft(magazineTypeId: string): Promise<void> {
     if (useAuthStore().isAuthenticated) {
       await createDraftOrder(magazineTypeId)
@@ -417,32 +415,6 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
       throw new Error(orderError.value)
     } finally {
       isLoadingOrder.value = false
-    }
-  }
-
-  /** Keeps this store's in-memory copy of a page's document current after the advanced per-element
-   * editor saves it — for a real order this runs alongside the backend save (see
-   * `JournalPageEditorPage.vue`), for a local draft it *is* the save. Mirrors the backend's
-   * `saveJournalPageCanvas`: replaces the page's document wholesale and clears any placeholder
-   * diffs, since they're now baked into the snapshot. */
-  function applyJournalPageCanvasEdit(journalPageId: string, canvasData: CanvasData): void {
-    if (!order.value) {
-      return
-    }
-
-    const pageIndex = order.value.journalPages.findIndex((page) => page.id === journalPageId)
-    if (pageIndex === -1) {
-      return
-    }
-
-    order.value.journalPages[pageIndex] = {
-      ...order.value.journalPages[pageIndex],
-      pageSnapshot: canvasData,
-      placeholderValues: [],
-    }
-
-    if (isLocalDraft.value) {
-      persistLocalDraft()
     }
   }
 
@@ -636,9 +608,8 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
     persistLocalDraft()
   }
 
-  /** Direct placeholder write — the advanced editor's simple-fill mode, and now also the photo
-   * step's auto-placement (see PhotoUploadPage.vue), both go through this rather than a
-   * questionnaire answer. */
+  /** Direct placeholder write — the photo step's placement and crop, and a hand edit of an
+   * AI text on the book, both go through this rather than a questionnaire answer. */
   async function savePlaceholders(journalPageId: string, values: PlaceholderInput[]): Promise<void> {
     if (!order.value) {
       return
@@ -1385,49 +1356,6 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
     return missing
   }
 
-  /** Groups `collectMissingRequiredPlaceholders()` by page, in journal order, with a human page
-   * label ("Обложка" / "Разворот 2" / "Задняя обложка") — feeds the "what exactly is missing"
-   * modal shown when submit validation fails, so the user gets a page-by-page checklist instead
-   * of a single generic error line. */
-  function collectIncompletePages(): Array<{
-    journalPageId: string
-    pageLabel: string
-    missingLabels: string[]
-  }> {
-    if (!order.value) {
-      return []
-    }
-
-    const missing = collectMissingRequiredPlaceholders()
-    if (missing.length === 0) {
-      return []
-    }
-
-    let spreadIndex = 0
-    const spreadIndexByPageId = new Map<string, number>()
-    for (const page of order.value.journalPages) {
-      if (page.slotType === 'SPREAD') {
-        spreadIndex += 1
-        spreadIndexByPageId.set(page.id, spreadIndex)
-      }
-    }
-
-    const missingLabelsByPageId = new Map<string, string[]>()
-    for (const item of missing) {
-      const labels = missingLabelsByPageId.get(item.journalPageId) ?? []
-      labels.push(item.label)
-      missingLabelsByPageId.set(item.journalPageId, labels)
-    }
-
-    return order.value.journalPages
-      .filter((page) => missingLabelsByPageId.has(page.id))
-      .map((page) => ({
-        journalPageId: page.id,
-        pageLabel: getJournalPageDisplayName(page, spreadIndexByPageId.get(page.id)),
-        missingLabels: missingLabelsByPageId.get(page.id)!,
-      }))
-  }
-
   /** Client-side mirror of what the backend re-checks anyway on submit — run before either
    * `convertLocalDraftToOrder()` (no point requiring sign-in for a journal that isn't ready) or
    * `submitOrder()`. Returns a user-facing message, or `null` if the journal is submittable. */
@@ -1448,59 +1376,29 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
     return null
   }
 
-  /** Removes one gallery photo from every spread slot that still shows it. */
+  /** Removes one gallery photo from every slot that still shows it. A guest draft is updated
+   * in memory. A real order asks the server to clear matching snapshot URLs and photo
+   * placeholders — the client never sends a canvas document. */
   async function removePhotoFromJournal(url: string): Promise<void> {
     if (!order.value || !url.trim()) {
       return
     }
 
-    const pages = stripPhotoUrlFromJournalPages(order.value.journalPages, url)
-    const trash = stripPhotoUrlFromJournalPages(trashedJournalPages.value, url)
-    if (!pages.changed && !trash.changed) {
-      return
-    }
-
-    order.value = { ...order.value, journalPages: pages.pages }
-    trashedJournalPages.value = trash.pages
-
     if (isLocalDraft.value) {
+      const pages = stripPhotoUrlFromJournalPages(order.value.journalPages, url)
+      const trash = stripPhotoUrlFromJournalPages(trashedJournalPages.value, url)
+      if (!pages.changed && !trash.changed) {
+        return
+      }
+      order.value = { ...order.value, journalPages: pages.pages }
+      trashedJournalPages.value = trash.pages
       persistLocalDraft()
       return
     }
 
-    const snapshotChanged = new Set(pages.snapshotChangedPageIds)
-    for (const page of pages.pages) {
-      if (!snapshotChanged.has(page.id) || !order.value) {
-        continue
-      }
-      order.value = await ordersApi.saveJournalPageCanvas(order.value.id, page.id, page.pageSnapshot)
-      if (page.placeholderValues.length > 0 && order.value) {
-        order.value = await ordersApi.savePlaceholders(
-          order.value.id,
-          page.id,
-          page.placeholderValues.map((value) => ({
-            elementId: value.elementId,
-            valueType: value.valueType,
-            textValue: value.textValue ?? undefined,
-            jsonValue: value.jsonValue ?? undefined,
-          })),
-        )
-      }
-    }
-
-    for (const clear of pages.clearedPlaceholderElementIdsByPageId) {
-      if (snapshotChanged.has(clear.pageId) || !order.value) {
-        continue
-      }
-      order.value = await ordersApi.savePlaceholders(
-        order.value.id,
-        clear.pageId,
-        clear.elementIds.map((elementId) => ({
-          elementId,
-          valueType: 'PHOTO',
-          jsonValue: { url: '' },
-        })),
-      )
+    order.value = await ordersApi.stripJournalPhoto(order.value.id, url)
+    if (trashedJournalPages.value.length > 0) {
+      trashedJournalPages.value = stripPhotoUrlFromJournalPages(trashedJournalPages.value, url).pages
     }
   }
 
@@ -1712,7 +1610,6 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
     startDraft,
     createDraftOrder,
     loadOrder,
-    applyJournalPageCanvasEdit,
     setJournalPageTemplate,
     saveQuestionnaireAnswers,
     savePlaceholders,
@@ -1730,7 +1627,6 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
     restoreJournalSpread,
     fetchTrashedJournalSpreads,
     getSubmitValidationError,
-    collectIncompletePages,
     convertLocalDraftToOrder,
     adoptAllGuestDrafts,
     removePhotoFromJournal,

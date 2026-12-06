@@ -709,7 +709,7 @@ async function autoPlacePhoto(url: string): Promise<void> {
     ])
   } catch {
     // Best-effort — the photo is still safely in the gallery either way; the user can place it
-    // manually later via the advanced editor if auto-placement failed.
+    // on an empty slot in the book if auto-placement failed.
   }
 }
 

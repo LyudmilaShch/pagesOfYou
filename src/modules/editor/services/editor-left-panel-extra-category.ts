@@ -1,8 +1,8 @@
 import { ref, type Component } from 'vue'
 
 /** Optional extra rail categories in `EditorLeftPanel.vue`, alongside Фото/Текст/Фигуры/Слои —
- * same injection pattern as `editor-assets.ts`. Admin never sets this (stays `[]`, no extra rail
- * buttons); the customer-facing journal editor uses it for "Структура" and "Галерея". */
+ * same injection pattern as `editor-assets.ts`. The template editor leaves this empty. The admin
+ * order editor uses it for "Структура" and "Галерея". */
 export interface EditorLeftPanelExtraCategory {
   /** Unique among the registered categories — used as the rail/flyout's `activeCategory` key. */
   key: string
