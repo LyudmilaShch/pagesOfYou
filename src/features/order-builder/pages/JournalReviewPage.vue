@@ -1024,6 +1024,8 @@ onBeforeUnmount(() => {
     line-height: 1.15 !important;
     margin-bottom: $spacing-1 !important;
   }
+
+  @include tablet-step-heading;
 }
 
 .journal-review-page__subtitle {
@@ -1034,6 +1036,8 @@ onBeforeUnmount(() => {
     font-size: $font-size-caption !important;
     line-height: 1.3;
   }
+
+  @include tablet-step-description;
 }
 
 .journal-review-page__book-wrap {
@@ -1117,12 +1121,7 @@ onBeforeUnmount(() => {
   }
 
   .journal-review-page__title {
-    font-size: $font-size-h3 !important;
     margin-bottom: $spacing-1 !important;
-  }
-
-  .journal-review-page__subtitle {
-    font-size: $font-size-body-sm;
   }
 }
 

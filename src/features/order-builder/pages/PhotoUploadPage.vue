@@ -1540,6 +1540,8 @@ onBeforeUnmount(() => {
     font-weight: $font-weight-bold !important;
     line-height: 1.15 !important;
   }
+
+  @include tablet-step-heading;
 }
 
 .photo-upload-page__subtitle {
@@ -1554,6 +1556,8 @@ onBeforeUnmount(() => {
     // a fixed-height column (see .photo-upload-page__book-column), so it just shrinks to absorb
     // whatever space a longer description takes here instead.
   }
+
+  @include tablet-step-description;
 }
 
 // ── Dropzone ───────────────────────────────────────────────────────────────────────────────

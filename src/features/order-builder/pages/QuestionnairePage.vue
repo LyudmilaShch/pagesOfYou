@@ -1884,6 +1884,8 @@ onUnmounted(() => {
     line-height: 1.15 !important;
     margin-bottom: $spacing-1 !important;
   }
+
+  @include tablet-step-heading;
 }
 
 .questionnaire-page__subtitle {
@@ -1894,6 +1896,8 @@ onUnmounted(() => {
     font-size: $font-size-caption !important;
     line-height: 1.3;
   }
+
+  @include tablet-step-description;
 }
 
 .questionnaire-page__required {

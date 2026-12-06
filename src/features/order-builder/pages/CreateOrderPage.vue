@@ -851,9 +851,9 @@ async function handleNext(): Promise<void> {
     margin-bottom: $spacing-1 !important;
   }
 
+  @include tablet-step-heading;
+
   @include tablet-only {
-    font-size: 24px !important;
-    line-height: 1.2 !important;
     margin-bottom: $spacing-2 !important;
   }
 }
@@ -867,10 +867,7 @@ async function handleNext(): Promise<void> {
     line-height: 1.3;
   }
 
-  @include tablet-only {
-    font-size: $font-size-body-sm !important;
-    line-height: 1.4;
-  }
+  @include tablet-step-description;
 }
 
 // ── Grid ──────────────────────────────────────────────────────────────────────
@@ -880,15 +877,15 @@ async function handleNext(): Promise<void> {
   gap: $spacing-4;
 
   // Columns match the 3:4 cover, so the card hugs the photo instead of
-  // stretching across the row. The group stays centered.
+  // stretching across the row. Tracks start at the same left edge as the heading.
   @include tablet-portrait {
     grid-template-columns: repeat(2, min(280px, calc(34dvh * 3 / 4)));
-    justify-content: center;
+    justify-content: start;
   }
 
   @include tablet-landscape {
     grid-template-columns: repeat(3, clamp(148px, calc((100dvh - 500px) * 0.7), 188px));
-    justify-content: center;
+    justify-content: start;
   }
 
   @include desktop-up {
