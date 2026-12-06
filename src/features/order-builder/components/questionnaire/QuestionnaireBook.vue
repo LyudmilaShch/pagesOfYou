@@ -41,7 +41,7 @@
           :class="{
             'questionnaire-book__zoom-layer--enabled': zoomEnabled,
             'questionnaire-book__zoom-layer--gesture': zoomGestureActive,
-            'questionnaire-book__zoom-layer--page-mode-centered': pageModeCentered || spreadViewForced,
+            'questionnaire-book__zoom-layer--page-mode-centered': pageModeCentered || spreadViewActive,
           }"
           :style="zoomEnabled ? zoomLayerStyle : undefined"
           @pointerdown="zoomEnabled && handleZoomPointerDown($event)"
@@ -184,13 +184,13 @@
       </button>
 
       <button
-        v-if="pageModeByLayout"
+        v-if="viewToggleAvailable"
         type="button"
         class="questionnaire-book__view-toggle"
-        :aria-label="spreadViewForced ? 'Показать постранично' : 'Показать разворотом'"
+        :aria-label="pageModeEnabled ? 'Показать разворотом' : 'Показать постранично'"
         @click="toggleViewFormat"
       >
-        <v-icon size="16">{{ spreadViewForced ? 'mdi-book-open-page-variant-outline' : 'mdi-book-open-outline' }}</v-icon>
+        <v-icon size="16">{{ pageModeEnabled ? 'mdi-book-open-outline' : 'mdi-book-open-page-variant-outline' }}</v-icon>
       </button>
     </div>
 
@@ -208,13 +208,13 @@
       <!-- Mobile only — lets a visitor opt out of page mode's auto-enlarged single-page view back
            into the desktop-style "whole spread at once" layout, and back. -->
       <button
-        v-if="pageModeByLayout && showViewToggle"
+        v-if="viewToggleAvailable && showViewToggle"
         type="button"
         class="questionnaire-book__view-toggle"
-        :aria-label="spreadViewForced ? 'Показать постранично' : 'Показать разворотом'"
+        :aria-label="pageModeEnabled ? 'Показать разворотом' : 'Показать постранично'"
         @click="toggleViewFormat"
       >
-        <v-icon size="16">{{ spreadViewForced ? 'mdi-book-open-page-variant-outline' : 'mdi-book-open-outline' }}</v-icon>
+        <v-icon size="16">{{ pageModeEnabled ? 'mdi-book-open-outline' : 'mdi-book-open-page-variant-outline' }}</v-icon>
       </button>
     </div>
 
@@ -249,6 +249,11 @@ import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import type { TocEntry } from '@/modules/editor/models/toc-placeholder.model'
 import { useViewport } from '@/composables/useViewport'
 import { useMobileViewport } from '@/modules/editor/composables/use-mobile-viewport'
+import {
+  bookViewToggleAvailable,
+  resolveBookPageMode,
+  type BookViewChoice,
+} from '../../utils/book-view-mode.util'
 import {
   A4_PAGE_HEIGHT,
   A4_PAGE_WIDTH,
@@ -407,25 +412,30 @@ function sidesFor(page: JournalPage | undefined): { left: string | null; right: 
 // to set it immediately. A spread jump lands on the left half unless `focusElementId` sits on
 // the right one (`spreadHalfForElement`).
 const isMobileViewport = useMobileViewport()
-const { isTabletPortrait } = useViewport()
-// Manual override — the toolbar toggle button (`.questionnaire-book__view-toggle`) below flips
-// this, letting a mobile visitor opt back into the desktop-style "whole spread at once" layout
-// (and back) instead of always getting page mode just because the viewport is narrow.
-// Tablet portrait uses the same one-page view; landscape tablets keep the full spread.
-const spreadViewForced = ref(false)
-const pageModeByLayout = computed(() => isMobileViewport.value || isTabletPortrait.value)
-const pageModeEnabled = computed(() => pageModeByLayout.value && !spreadViewForced.value)
+const { isTablet, isTabletPortrait } = useViewport()
+// null follows the orientation default (page on a phone or tablet portrait, spread on tablet
+// landscape). A tap stores an explicit choice so landscape can enter page view and portrait can
+// leave it.
+const viewChoice = ref<BookViewChoice>(null)
+const pageModeEnabled = computed(() =>
+  resolveBookPageMode(isMobileViewport.value, isTabletPortrait.value, viewChoice.value),
+)
+const viewToggleAvailable = computed(() =>
+  bookViewToggleAvailable(isMobileViewport.value, isTablet.value),
+)
+const spreadViewActive = computed(() => !pageModeEnabled.value)
 // Switching page/spread view must snap. The layer's transform otherwise eases from the panned,
 // enlarged page to the full spread (or back), so the book slides off and a click mid-way looks
 // like it did nothing.
 const suppressPageModeTransition = ref(false)
 function toggleViewFormat(): void {
   suppressPageModeTransition.value = true
-  spreadViewForced.value = !spreadViewForced.value
-  if (spreadViewForced.value) {
-    pageModeX.value = 0
-  } else {
+  const nextIsPage = !pageModeEnabled.value
+  viewChoice.value = nextIsPage ? 'page' : 'spread'
+  if (nextIsPage) {
     syncPageModePan()
+  } else {
+    pageModeX.value = 0
   }
   void nextTick(() => {
     requestAnimationFrame(() => {
@@ -433,7 +443,7 @@ function toggleViewFormat(): void {
     })
   })
 }
-watch(spreadViewForced, (forced) => emit('update:spread-view', forced), { immediate: true })
+watch(spreadViewActive, (active) => emit('update:spread-view', active), { immediate: true })
 const activeHalfSide = ref<'left' | 'right'>('left')
 
 const viewingPageId = ref<string | null>(props.pages[0]?.id ?? null)
@@ -559,7 +569,9 @@ const isSingleSlotAtRest = computed(() => !turning.value && Boolean(leftPageId.v
 // one side" ask without touching the layout math above. Desktop (and any other page —
 // QuestionnairePage/JournalReviewPage/MissingPhotosModal) keeps the original edge-hugging "real
 // book" look unchanged.
-const coverCenteredOnMobile = computed(() => pageModeEnabled.value && isSingleSlotAtRest.value)
+const coverCenteredOnMobile = computed(
+  () => (pageModeEnabled.value || isTabletPortrait.value) && isSingleSlotAtRest.value,
+)
 const singleSlotSide = computed<'left' | 'right' | null>(() => {
   if (!isSingleSlotAtRest.value || coverCenteredOnMobile.value) {
     return null

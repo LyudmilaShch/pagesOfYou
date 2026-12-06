@@ -1955,20 +1955,30 @@ onBeforeUnmount(() => {
 
   .photo-upload-page__book-column {
     flex: 0 0 auto;
-    height: 340px;
+    // Tall enough that a full spread (and a cover in spread mode) is sized from a real
+    // container height, not a collapsed cqh that shrinks the page into a corner thumbnail.
+    height: min(52dvh, 520px);
+    min-height: 380px;
     width: 100%;
     border-right: none;
     border-bottom: 1px solid $border-light;
     padding: $spacing-3 $spacing-4;
+    display: flex;
+    flex-direction: column;
     align-items: stretch;
+    justify-content: flex-start;
 
     &::before {
       display: none;
     }
-  }
 
-  .photo-upload-page__book-column--spread-view {
-    height: 220px;
+    :deep(.questionnaire-book) {
+      flex: 1 1 auto;
+      align-self: stretch;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+    }
   }
 
   .photo-upload-page__main::after {
@@ -1992,6 +2002,38 @@ onBeforeUnmount(() => {
 
   .photo-upload-page__grid {
     grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
+}
+
+// The phone column is taller than the viewport (fixed book + gallery). Locking the page to
+// 100vh left the gallery past the scrollport. Let the document scroll and keep the actions
+// stuck to the bottom so the strip can be brought above the bar.
+@include mobile-only {
+  .photo-upload-page {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .photo-upload-page__body,
+  .photo-upload-page__body-inner {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+
+  .photo-upload-page__main-scroll {
+    padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .photo-upload-page__actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    padding-bottom: calc(#{$spacing-2} + env(safe-area-inset-bottom, 0px));
   }
 }
 

@@ -178,6 +178,19 @@ function formatPrice(value: number): string {
     overflow: hidden;
     background-color: $bg-tertiary;
     border-radius: $radius-md $radius-md 0 0;
+
+    // One row of cards, including the price, has to sit above the sticky action bar.
+    @include tablet-portrait {
+      aspect-ratio: auto;
+      height: 34dvh;
+      max-height: 360px;
+    }
+
+    @include tablet-landscape {
+      aspect-ratio: auto;
+      height: 22dvh;
+      max-height: 220px;
+    }
   }
 
   &__image {
@@ -296,6 +309,10 @@ function formatPrice(value: number): string {
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
+
+    @include tablet-only {
+      -webkit-line-clamp: 2;
+    }
   }
 
   // ── Price block ─────────────────────────────────────────────────────────────

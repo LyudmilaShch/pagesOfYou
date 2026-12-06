@@ -533,6 +533,10 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .photo-crop__card {
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+
   // touch-action is computed per gesture from EVERY touch point's own element AND its ancestors —
   // a pinch with one finger on the crop area and the other just outside it (on this card's own
   // title/subtitle/padding) still triggers the browser's native page pinch-zoom unless NONE of
@@ -546,6 +550,17 @@ onBeforeUnmount(() => {
 // text-overflow: ellipsis), meant for short titles — this one is a full instructional sentence
 // that's routinely wider than the dialog, so it needs to wrap onto a second line instead of
 // getting cut off with "…".
+:deep(.v-card-text) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+:deep(.v-card-actions) {
+  flex-shrink: 0;
+  padding-bottom: calc(#{$spacing-2} + env(safe-area-inset-bottom, 0px));
+}
+
 :deep(.v-card-subtitle) {
   white-space: normal;
   overflow: visible;
@@ -555,6 +570,8 @@ onBeforeUnmount(() => {
 }
 
 .photo-crop__actions {
+  flex-shrink: 0;
+
   @include mobile-only {
     .v-btn {
       height: 32px;
@@ -566,6 +583,12 @@ onBeforeUnmount(() => {
       }
     }
   }
+
+  @include touch-from-tablet {
+    .v-btn {
+      min-height: 44px;
+    }
+  }
 }
 
 .photo-crop__area {
@@ -574,7 +597,11 @@ onBeforeUnmount(() => {
   max-width: 360px;
 
   @include touch-from-tablet {
-    max-width: 560px;
+    // Short landscape tablets (1024×768) cannot fit a 560px square plus the title, slider
+    // and action row. Shrink the square so the buttons stay on screen.
+    width: min(100%, 560px, calc(100dvh - 300px));
+    max-width: min(560px, calc(100dvh - 300px));
+    max-height: min(560px, calc(100dvh - 300px));
   }
   aspect-ratio: 1 / 1;
   margin: 0 auto;

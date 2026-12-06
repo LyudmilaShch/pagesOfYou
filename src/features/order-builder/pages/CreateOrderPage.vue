@@ -808,7 +808,8 @@ async function handleNext(): Promise<void> {
   }
 
   @include tablet-only {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    padding-top: $spacing-6;
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -824,6 +825,10 @@ async function handleNext(): Promise<void> {
 
   @include mobile-only {
     margin-bottom: $spacing-12;
+  }
+
+  @include tablet-only {
+    margin-bottom: $spacing-4;
   }
 }
 
@@ -844,6 +849,12 @@ async function handleNext(): Promise<void> {
     font-weight: $font-weight-bold !important;
     line-height: 1.15 !important;
     margin-bottom: $spacing-1 !important;
+  }
+
+  @include tablet-only {
+    font-size: 32px !important;
+    line-height: 1.15 !important;
+    margin-bottom: $spacing-2 !important;
   }
 }
 
