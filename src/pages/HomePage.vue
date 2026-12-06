@@ -23,5 +23,17 @@ import ReviewsSection from '@/components/home/ReviewsSection.vue'
 <style scoped lang="scss">
 .home {
   background-color: $bg-primary;
+
+  @include tablet-only {
+    :deep(.text-h1) {
+      font-size: 40px !important;
+      line-height: 1.15 !important;
+    }
+
+    :deep(.text-h2) {
+      font-size: 32px !important;
+      line-height: 1.2 !important;
+    }
+  }
 }
 </style>

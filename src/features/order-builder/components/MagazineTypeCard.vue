@@ -273,6 +273,10 @@ function formatPrice(value: number): string {
     @include tablet-up {
       padding: $spacing-4 $spacing-4 $spacing-6;
     }
+
+    @include tablet-only {
+      padding: $spacing-3;
+    }
   }
 
   &__name {
@@ -283,6 +287,10 @@ function formatPrice(value: number): string {
     letter-spacing: $letter-spacing-subheading;
     color: $text-primary;
     margin: 0;
+
+    @include tablet-only {
+      font-size: 15px;
+    }
   }
 
   &__description {
@@ -296,6 +304,10 @@ function formatPrice(value: number): string {
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
+
+    @include tablet-only {
+      -webkit-line-clamp: 2;
+    }
   }
 
   // ── Price block ─────────────────────────────────────────────────────────────

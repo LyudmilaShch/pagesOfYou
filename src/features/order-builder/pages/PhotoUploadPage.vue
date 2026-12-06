@@ -98,7 +98,7 @@
             show-structure-controls
             :show-view-toggle="false"
             :hide-nav="isMobileViewport"
-            :fit-height="isMobileViewport"
+            :fit-height="isMobileViewport || isTablet"
             :zoom-enabled="true"
             crop-enabled
             pick-enabled
@@ -384,6 +384,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useViewport } from '@/composables/useViewport'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 
 import { isPhotoElement, type PhotoFitMode } from '@/modules/editor/models'
@@ -473,12 +474,7 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 // mobile it's always on (see `isMobileViewport`) since dragging is the only way to place a photo
 // there — there's no separate toggle button shown, only the desktop grid-header offers one.
 // Same threshold as the `mobile-only` SCSS mixin (`$breakpoint-mobile-max: 767px`).
-const isMobileViewport = ref(false)
-let mobileMediaQuery: MediaQueryList | null = null
-
-function updateIsMobileViewport(): void {
-  isMobileViewport.value = mobileMediaQuery?.matches ?? false
-}
+const { isMobile: isMobileViewport, isTablet } = useViewport()
 
 const missingPhotoPages = computed(() => collectPhotoSlotPreview(store.order?.journalPages ?? []))
 const missingPhotoCount = computed(() => countEmptyPhotoSlots(missingPhotoPages.value))
@@ -964,17 +960,12 @@ onBeforeRouteLeave(() => {
 
 onMounted(() => {
   void load()
-
-  mobileMediaQuery = window.matchMedia('(max-width: 767px)')
-  updateIsMobileViewport()
-  mobileMediaQuery.addEventListener('change', updateIsMobileViewport)
 })
 
 onBeforeUnmount(() => {
   if (pulseTimer) {
     clearTimeout(pulseTimer)
   }
-  mobileMediaQuery?.removeEventListener('change', updateIsMobileViewport)
 })
 </script>
 
@@ -1030,6 +1021,10 @@ onBeforeUnmount(() => {
   @include mobile-only {
     display: none;
   }
+
+  @include tablet-only {
+    display: none;
+  }
 }
 
 // ── Mobile stepper — desktop keeps the thin .photo-upload-page__step-progress bar instead ──────
@@ -1045,6 +1040,8 @@ onBeforeUnmount(() => {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
 }
 
 .photo-upload-page__stepper-item {
@@ -1065,6 +1062,8 @@ onBeforeUnmount(() => {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -1121,6 +1120,8 @@ onBeforeUnmount(() => {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
 }
 
 .photo-upload-page__stepper-label {
@@ -1137,6 +1138,8 @@ onBeforeUnmount(() => {
   .photo-upload-page__stepper-item--done & {
     color: $text-secondary;
   }
+
+  @include tablet-stepper-label;
 }
 
 .photo-upload-page__brand {
@@ -1537,6 +1540,8 @@ onBeforeUnmount(() => {
     font-weight: $font-weight-bold !important;
     line-height: 1.15 !important;
   }
+
+  @include tablet-step-heading;
 }
 
 .photo-upload-page__subtitle {
@@ -1551,6 +1556,8 @@ onBeforeUnmount(() => {
     // a fixed-height column (see .photo-upload-page__book-column), so it just shrinks to absorb
     // whatever space a longer description takes here instead.
   }
+
+  @include tablet-step-description;
 }
 
 // ── Dropzone ───────────────────────────────────────────────────────────────────────────────
@@ -1940,6 +1947,117 @@ onBeforeUnmount(() => {
 
 .photo-upload-page__usage-list li:last-child .photo-upload-page__usage-item {
   border-bottom: none;
+}
+
+@include tablet-portrait {
+  .photo-upload-page__body-inner {
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .photo-upload-page__book-column {
+    flex: 0 0 auto;
+    // Tall enough that a full spread (and a cover in spread mode) is sized from a real
+    // container height, not a collapsed cqh that shrinks the page into a corner thumbnail.
+    height: min(52dvh, 520px);
+    min-height: 380px;
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid $border-light;
+    padding: $spacing-3 $spacing-4;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+
+    &::before {
+      display: none;
+    }
+
+    :deep(.questionnaire-book) {
+      flex: 1 1 auto;
+      align-self: stretch;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+    }
+  }
+
+  .photo-upload-page__main::after {
+    display: none;
+  }
+
+  .photo-upload-page__main-scroll {
+    padding-block: $spacing-4 $spacing-6;
+    padding-inline: $spacing-4;
+  }
+
+  .photo-upload-page__container {
+    max-width: none;
+  }
+}
+
+@include tablet-landscape {
+  .photo-upload-page__book-column {
+    flex-basis: 48%;
+  }
+
+  .photo-upload-page__grid {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
+}
+
+// The phone column is taller than the viewport (fixed book + gallery). Locking the page to
+// 100vh left the gallery past the scrollport. Let the document scroll and keep the actions
+// stuck to the bottom so the strip can be brought above the bar.
+@include mobile-only {
+  .photo-upload-page {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .photo-upload-page__body,
+  .photo-upload-page__body-inner {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+
+  .photo-upload-page__main-scroll {
+    padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .photo-upload-page__actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    padding-bottom: calc(#{$spacing-2} + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@include touch-from-tablet {
+  .photo-upload-page__thumb {
+    touch-action: none;
+  }
+
+  .photo-upload-page__thumb-remove,
+  .photo-upload-page__book-hint-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .photo-upload-page__btn-back,
+  .photo-upload-page__btn-next,
+  .photo-upload-page__phone,
+  .photo-upload-page__usage-item {
+    min-height: 44px;
+  }
 }
 
 </style>

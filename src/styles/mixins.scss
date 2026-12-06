@@ -53,6 +53,89 @@ $ease-out-editorial: cubic-bezier(0.25, 0.1, 0.25, 1);
   }
 }
 
+@mixin tablet-portrait {
+  @media (min-width: $breakpoint-tablet-min) and (max-width: $breakpoint-tablet-max) and (orientation: portrait) {
+    @content;
+  }
+}
+
+@mixin tablet-landscape {
+  @media (min-width: $breakpoint-tablet-min) and (max-width: $breakpoint-tablet-max) and (orientation: landscape) {
+    @content;
+  }
+}
+
+// Landscape tablets wide enough for a compact nav, still below the desktop header.
+@mixin tablet-nav {
+  @media (min-width: 1024px) and (max-width: $breakpoint-tablet-max) and (orientation: landscape) {
+    @content;
+  }
+}
+
+@mixin touch {
+  @media (hover: none), (pointer: coarse) {
+    @content;
+  }
+}
+
+// Finger targets from 768px up, including touch desktops such as iPad Pro 12.9" at 1366px.
+// Phones keep the sizes already set in mobile-only.
+@mixin touch-from-tablet {
+  @media (min-width: $breakpoint-tablet-min) and (hover: none),
+    (min-width: $breakpoint-tablet-min) and (pointer: coarse) {
+    @content;
+  }
+}
+
+@mixin tablet-stepper {
+  @include tablet-only {
+    display: flex;
+    align-items: flex-start;
+    list-style: none;
+    margin: 0;
+    padding: $spacing-3 $spacing-4 $spacing-2;
+    background: $bg-primary;
+    border-bottom: 1px solid $border-light;
+  }
+}
+
+@mixin tablet-stepper-node {
+  @include tablet-only {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+}
+
+@mixin tablet-stepper-label {
+  @include tablet-only {
+    font-size: 12px;
+  }
+}
+
+@mixin tablet-stepper-line {
+  @include tablet-only {
+    top: 14px;
+    left: calc(50% + 16px);
+    right: calc(-50% + 16px);
+  }
+}
+
+// Constructor step lead on tablet. Phones and desktop keep the sizes on the element.
+@mixin tablet-step-heading {
+  @include tablet-only {
+    font-size: 24px !important;
+    line-height: 1.2 !important;
+  }
+}
+
+@mixin tablet-step-description {
+  @include tablet-only {
+    font-size: $font-size-body-sm !important;
+    line-height: 1.4 !important;
+  }
+}
+
 // Legacy alias
 @mixin respond-to($breakpoint) {
   @if $breakpoint == sm {

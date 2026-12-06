@@ -956,6 +956,11 @@ async function handleAddSpread(): Promise<void> {
     width: 36px;
     height: 36px;
   }
+
+  @include touch-from-tablet {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .spread-reorder__label {
