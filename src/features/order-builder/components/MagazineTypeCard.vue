@@ -140,6 +140,15 @@ const offers = computed(() => magazineOffers(props.type))
     overflow: hidden;
     background-color: $bg-tertiary;
     border-radius: $radius-md $radius-md 0 0;
+
+    // Phone cards are a narrow column. A full-width 3:4 cover is ~230px and pushes
+    // «Без печати» under the sticky bar, so the frame stays 3:4 but narrower.
+    @include mobile-only {
+      width: 100px;
+      max-width: calc(100% - #{$spacing-4});
+      margin: $spacing-2 auto 0;
+      border-radius: $radius-md;
+    }
   }
 
   &__image {
@@ -208,6 +217,20 @@ const offers = computed(() => magazineOffers(props.type))
       background: $black;
       color: $text-inverse;
     }
+
+    @include mobile-only {
+      top: $spacing-1;
+      max-width: calc(100% - #{$spacing-2});
+      padding: 2px $spacing-2 2px $spacing-1;
+
+      &--left {
+        left: $spacing-1;
+      }
+
+      &--right {
+        right: $spacing-1;
+      }
+    }
   }
 
   // ── Selected checkmark. Opposite corner from a right-hand marketing pill. ──
@@ -242,7 +265,8 @@ const offers = computed(() => magazineOffers(props.type))
     flex: 1;
 
     @include mobile-only {
-      padding: $spacing-3;
+      padding: $spacing-2 $spacing-2 $spacing-1;
+      gap: 2px;
     }
 
     @include tablet-up {
@@ -262,6 +286,11 @@ const offers = computed(() => magazineOffers(props.type))
     letter-spacing: $letter-spacing-subheading;
     color: $text-primary;
     margin: 0;
+
+    @include mobile-only {
+      font-size: $font-size-body-sm;
+      line-height: 1.15;
+    }
 
     @include tablet-only {
       font-size: 15px;
@@ -285,7 +314,8 @@ const offers = computed(() => magazineOffers(props.type))
     }
 
     @include mobile-only {
-      -webkit-line-clamp: 2;
+      -webkit-line-clamp: 1;
+      line-height: 1.3;
     }
   }
 }

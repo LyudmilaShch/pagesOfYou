@@ -818,9 +818,9 @@ async function handleNext(): Promise<void> {
   padding-block: $spacing-12 $spacing-16;
 
   @include mobile-only {
-    padding-top: $spacing-6;
-    // Fixed bar is ~80px. The extra space lets the last line of a card scroll clear of it.
-    padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+    padding-top: $spacing-3;
+    // Fixed bar is about 80px. Extra room so the last, taller card can scroll fully above it.
+    padding-bottom: calc(184px + env(safe-area-inset-bottom, 0px));
   }
 
   @include tablet-only {
@@ -840,7 +840,7 @@ async function handleNext(): Promise<void> {
   margin-bottom: $spacing-16;
 
   @include mobile-only {
-    margin-bottom: $spacing-4;
+    margin-bottom: $spacing-2;
   }
 
   @include tablet-only {
@@ -852,6 +852,10 @@ async function handleNext(): Promise<void> {
 // "step 1 of 5"), same reasoning as QuestionnairePage.vue's own eyebrow removal.
 .create-order__eyebrow {
   margin-bottom: $spacing-2;
+
+  @include mobile-only {
+    margin-bottom: 0;
+  }
 }
 
 .create-order__title {

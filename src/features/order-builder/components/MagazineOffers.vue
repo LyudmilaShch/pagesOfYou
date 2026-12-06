@@ -167,7 +167,7 @@ withDefaults(
   }
 
   .offers--columns .offers__item + .offers__item {
-    padding-top: $spacing-3;
+    padding-top: $spacing-2;
     border-top: 1px solid $border-light;
   }
 
@@ -175,7 +175,7 @@ withDefaults(
   .offers--columns .offers__head {
     flex-direction: column;
     align-items: stretch;
-    gap: $spacing-1;
+    gap: 2px;
   }
 
   .offers--columns .offers__prices {
@@ -195,19 +195,38 @@ withDefaults(
   // Metadata sits under the price. The sentence follows in full, without an ellipsis.
   .offers--columns .offers__lines {
     order: 1;
-    gap: $spacing-1;
-    margin-top: $spacing-2;
+    gap: 2px;
+    margin-top: 2px;
   }
 
   .offers--columns .offers__description {
     order: 2;
     display: block;
     overflow: visible;
-    margin-top: $spacing-2;
+    margin-top: 2px;
   }
 
   .offers--columns .offers__chip {
     order: 3;
+    margin-top: 2px;
+  }
+
+  .offers--columns {
+    margin-top: $spacing-1;
+    padding-top: $spacing-2;
+    gap: $spacing-2;
+  }
+
+  .offers--columns .offers__title,
+  .offers--columns .offers__line,
+  .offers--columns .offers__description,
+  .offers--columns .offers__old,
+  .offers--columns .offers__price {
+    line-height: 1.25;
+  }
+
+  .offers--columns .offers__price {
+    font-size: $font-size-body-sm;
   }
 }
 
