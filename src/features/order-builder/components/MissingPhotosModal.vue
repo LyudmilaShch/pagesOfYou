@@ -180,10 +180,10 @@ import { getJournalPageDisplayName } from '../utils/journal-structure.util'
 import {
   collectPhotoSlotPreview,
   countEmptyPhotoSlots,
-  findNextEmptyAutoFillSlot,
   missingPhotoLine,
   presentCustomerPages,
 } from '../utils/missing-photos.util'
+import { bestEmptyAutoFillSlot } from '../utils/auto-fill-photos.util'
 import { prependUniqueById } from '../utils/gallery-list.util'
 import { usePhotoTouchDrag } from '../composables/use-photo-touch-drag'
 import PrintResolutionBadge from '@/modules/editor/components/PrintResolutionBadge.vue'
@@ -358,14 +358,14 @@ function goToUsage(entry: PhotoUsage): void {
 
 const canvasDataByPageId = computed(() => presentCustomerPages(store.order?.journalPages ?? []))
 
-async function autoPlacePhoto(url: string): Promise<void> {
-  const slot = findNextEmptyAutoFillSlot(store.order?.journalPages ?? [])
+async function autoPlacePhoto(photo: { url: string; width: number | null; height: number | null }): Promise<void> {
+  const slot = bestEmptyAutoFillSlot(store.order?.journalPages ?? [], photo)
   if (!slot) {
     return
   }
   try {
     await store.savePlaceholders(slot.journalPageId, [
-      { elementId: slot.elementId, valueType: 'PHOTO', jsonValue: { url } },
+      { elementId: slot.elementId, valueType: 'PHOTO', jsonValue: { url: photo.url } },
     ])
   } catch {
     // Best-effort — the photo is still safely in the gallery either way.
@@ -384,7 +384,7 @@ async function uploadFiles(files: File[]): Promise<void> {
       const dimensions = await getImageDimensions(file).catch(() => undefined)
       const uploaded = await photoGalleryApi.upload(galleryScope.value, file, dimensions)
       photos.value = [uploaded, ...photos.value]
-      await autoPlacePhoto(uploaded.url)
+      await autoPlacePhoto(uploaded)
     })
   } finally {
     uploading.value = false

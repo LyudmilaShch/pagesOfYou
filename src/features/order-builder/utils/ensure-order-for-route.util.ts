@@ -1,3 +1,4 @@
+import { readAdoptedServerId } from './adopted-local-order.util.ts'
 import { readLocalDraft, type StoredLocalDraft } from './local-draft-storage.util.ts'
 
 /** Shown when a `local-*` URL has no fresh snapshot left in this browser. */
@@ -24,11 +25,18 @@ export async function ensureOrderForRoute(orderId: string, store: OrderRouteStor
 
   if (orderId.startsWith('local-')) {
     const draft = readLocalDraft(orderId)
-    if (!draft) {
-      throw new Error(LOST_LOCAL_DRAFT_MESSAGE)
+    if (draft) {
+      await store.restoreLocalDraft(draft)
+      return
     }
-    await store.restoreLocalDraft(draft)
-    return
+    // The guest opened the profile and the draft was moved onto their account. Back to the
+    // old local address should open that same order, photos included.
+    const adoptedId = readAdoptedServerId(orderId)
+    if (adoptedId) {
+      await store.loadOrder(adoptedId)
+      return
+    }
+    throw new Error(LOST_LOCAL_DRAFT_MESSAGE)
   }
 
   await store.loadOrder(orderId)

@@ -126,7 +126,7 @@
 
         <template v-else-if="isTextElement(leaf)">
           <div class="spread-thumb__text">
-            <div class="spread-thumb__text-inner" :style="textInnerStyle(leaf)">{{ leaf.defaultText }}</div>
+            <div class="spread-thumb__text-inner" :style="textInnerStyle(leaf)">{{ fittedText(leaf) }}</div>
           </div>
           <!-- A list item that doesn't fit (see ai-text-overflow.util.ts). -->
           <v-tooltip v-if="textIssueMessages?.has(leaf.id)" location="top" content-class="editor-tooltip--arrow-top">
@@ -157,7 +157,7 @@
         </div>
         <template v-else-if="isAiTextElement(leaf)">
           <div class="spread-thumb__text">
-            <div class="spread-thumb__text-inner" :style="textInnerStyle(leaf)">{{ leaf.previewPlaceholderText }}</div>
+            <div class="spread-thumb__text-inner" :style="textInnerStyle(leaf)">{{ fittedText(leaf) }}</div>
           </div>
           <v-tooltip v-if="textIssueMessages?.has(leaf.id)" location="top" content-class="editor-tooltip--arrow-top">
             <template #activator="{ props: tooltipProps }">
@@ -265,6 +265,8 @@ import {
   type SpreadBackgroundRenderLayer,
 } from '../utils/spread-background.util'
 import { resolveAssetUrl } from '@/shared/config/assets'
+import { measureKonvaText } from '../utils/text-measure.util'
+import { fitParagraphSpacing } from '../utils/text-paragraph-fit.util'
 import PrintResolutionBadge from './PrintResolutionBadge.vue'
 import {
   buildPhotoResolutionBadge,
@@ -915,6 +917,22 @@ function elementStyle(leaf: LeafElement): Record<string, string> {
  * at a tiny font size (where hinting/rounding stops behaving proportionally to large sizes — the
  * previous approach, scaling `font-size` directly, fought exactly that losing battle with ever-
  * larger fudge factors) — it only ever lays text out at one true size and shrinks the *result*. */
+/** Same string the print canvas paints: paragraph gaps stay when they fit, and collapse to a
+ * single break when they are what pushes the block past the frame. */
+function fittedText(leaf: TextPlaceholder | AiTextPlaceholder): string {
+  const raw = isAiTextElement(leaf) ? (leaf.previewPlaceholderText ?? '') : (leaf.defaultText ?? '')
+  return fitParagraphSpacing(
+    raw,
+    (value) =>
+      measureKonvaText({
+        text: value,
+        element: leaf as TextPlaceholder,
+        maxWidth: Math.max(1, leaf.size.width),
+      }).textHeight,
+    leaf.size.height,
+  )
+}
+
 function textInnerStyle(leaf: TextPlaceholder | AiTextPlaceholder): Record<string, string> {
   return {
     width: `${leaf.size.width}px`,
@@ -1140,16 +1158,37 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
 // rest read as "this one's still empty/incomplete" even once a photo was actually placed there.
 // The `--drag-over` highlight below still applies to both while an actual drag is over them, which
 // is feedback enough that a filled slot accepts a drop too, without needing it shown persistently.
+// Dashes are drawn as edge gradients, inset 1px, instead of `outline`. An outline sits on the
+// border edge and gets clipped by this element's (and the page's) overflow:hidden — and by the
+// mobile book's CSS transform — so one side of the slot would vanish. The gradient stays inside
+// the box and runs the full length of every side.
+@mixin photo-slot-dashes($color) {
+  background-color: $bg-muted;
+  background-image:
+    linear-gradient(90deg, $color 50%, transparent 50%),
+    linear-gradient(90deg, $color 50%, transparent 50%),
+    linear-gradient($color 50%, transparent 50%),
+    linear-gradient($color 50%, transparent 50%);
+  background-size: 8px 1.5px, 8px 1.5px, 1.5px 8px, 1.5px 8px;
+  background-position:
+    left 1px top 1px,
+    left 1px bottom 1px,
+    left 1px top 1px,
+    right 1px top 1px;
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+}
+
 .spread-thumb__photo-empty--droppable {
-  outline: 2px dashed rgba($accent, 0.55);
-  outline-offset: -2px;
+  @include photo-slot-dashes(rgba($accent, 0.7));
 }
 
 .spread-thumb__photo--drag-over,
 .spread-thumb__photo-empty--drag-over {
-  outline: 2px dashed $accent;
-  outline-offset: -2px;
   filter: brightness(0.88);
+}
+
+.spread-thumb__photo-empty--drag-over {
+  @include photo-slot-dashes($accent);
 }
 
 .spread-thumb__photo-actions {

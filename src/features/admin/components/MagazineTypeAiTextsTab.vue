@@ -62,12 +62,15 @@
         <v-divider />
         <v-card-text class="mt-ai-texts-tab__form">
           <v-textarea
+            ref="promptFieldRef"
             v-model="form.prompt"
             label="Промпт"
             variant="outlined"
-            rows="5"
+            auto-grow
+            rows="2"
             hint="Опишите, что должен написать AI. В промпт автоматически попадут ответы на выбранные ниже вопросы."
             persistent-hint
+            @update:model-value="resizePrompt"
           />
 
           <p v-if="isJournalSource" class="mt-ai-texts-tab__parts-hint">
@@ -149,7 +152,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 
 import { isAiTextElement } from '@/modules/editor/models'
 import type { AiTextPlaceholder, LengthConstraint, LengthConstraintUnit } from '@/modules/editor/models'
@@ -298,6 +301,18 @@ const form = reactive({
 const isJournalSource = computed(() => editDialog.item?.element.contentSource === 'journal')
 const isPhrases = computed(() => editDialog.item?.element.chainMode === 'phrases')
 
+const promptFieldRef = ref<{ $el?: HTMLElement } | null>(null)
+
+async function resizePrompt(): Promise<void> {
+  await nextTick()
+  const el = promptFieldRef.value?.$el?.querySelector('textarea')
+  if (!(el instanceof HTMLTextAreaElement)) {
+    return
+  }
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight}px`
+}
+
 function openEdit(item: AiTextItem): void {
   editDialog.item = item
   form.prompt = item.element.prompt
@@ -311,7 +326,17 @@ function openEdit(item: AiTextItem): void {
     lengthMax: part.lengthConstraint.max ?? 0,
   }))
   editDialog.open = true
+  void resizePrompt()
 }
+
+watch(
+  () => form.prompt,
+  () => {
+    if (editDialog.open) {
+      void resizePrompt()
+    }
+  },
+)
 
 async function submitEdit(): Promise<void> {
   const item = editDialog.item

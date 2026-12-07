@@ -44,6 +44,8 @@ import {
   type StoredLocalDraft,
 } from '../utils/local-draft-storage.util'
 import { samePhotoUrl, stripPhotoUrlFromJournalPages } from '../utils/strip-photo-url.util'
+import { toPlaceholderInputs } from '../utils/guest-draft-placeholders.util'
+import { rememberAdoptedLocalOrder } from '../utils/adopted-local-order.util'
 import { collectEmptyAutoFillSlots } from '../utils/missing-photos.util'
 import { resolvePhotoGalleryScope } from '../utils/guest-gallery.util'
 import { calculateJournalPrice } from '../utils/pricing.util'
@@ -1524,12 +1526,10 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
       pageSnapshot: page.pageSnapshot,
     }))
     const localAnswers = order.value.questionAnswers
-    const localAiTextsBySortOrder = new Map(
-      order.value.journalPages.map((page) => {
-        const aiTextIds = new Set(aiTextGroupsOf(page).flat().map((part) => part.id))
-        const values = page.placeholderValues.filter((value) => aiTextIds.has(value.elementId) && value.textValue?.trim())
-        return [page.sortOrder, values] as const
-      }),
+    const localPlaceholdersBySortOrder = new Map(
+      order.value.journalPages.map(
+        (page) => [page.sortOrder, toPlaceholderInputs(page.placeholderValues)] as const,
+      ),
     )
 
     let serverOrder: OrderDetail
@@ -1559,19 +1559,11 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
 
         let current = serverOrder
         for (const page of current.journalPages) {
-          const values = localAiTextsBySortOrder.get(page.sortOrder) ?? []
+          const values = localPlaceholdersBySortOrder.get(page.sortOrder) ?? []
           if (values.length === 0) {
             continue
           }
-          current = await ordersApi.savePlaceholders(
-            current.id,
-            page.id,
-            values.map((value) => ({
-              elementId: value.elementId,
-              valueType: 'TEXT',
-              textValue: value.textValue ?? '',
-            })),
-          )
+          current = await ordersApi.savePlaceholders(current.id, page.id, values)
         }
         if (localAnswers.length > 0) {
           current = await ordersApi.saveQuestionnaireAnswers(
@@ -1591,6 +1583,7 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
       throw new Error(orderError.value)
     }
 
+    rememberAdoptedLocalOrder(localId, serverOrder.id)
     removeLocalDraft(localId)
     order.value = serverOrder
     isLocalDraft.value = false

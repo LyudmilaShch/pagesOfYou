@@ -233,11 +233,14 @@ import { isPhotoElement } from '@/modules/editor/models'
 import { flattenTree } from '@/modules/editor/utils/element-tree.util'
 import { presentCustomerPageCanvas } from '@/features/order-builder/utils/missing-photos.util'
 import { resumeOrder } from '@/features/order-builder/utils/resume-order.util'
+import { readLocalDrafts } from '@/features/order-builder/utils/local-draft-storage.util'
+import { useOrderBuilderStore } from '@/features/order-builder/stores/order-builder.store'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 
 const authStore = useAuthStore()
+const orderStore = useOrderBuilderStore()
 const router = useRouter()
 
 const orders = ref<OrderSummary[]>([])
@@ -422,7 +425,18 @@ function formatPrice(value: string | null): string {
   return `${priceFormatter.format(num)} ₽`
 }
 
-onMounted(loadOrders)
+onMounted(async () => {
+  // A guest who opens the profile has just signed in. Move their journal onto the account
+  // before listing it, so the photos stay in the slots they already arranged.
+  if (orderStore.isLocalDraft || readLocalDrafts().length > 0) {
+    try {
+      await orderStore.adoptAllGuestDrafts()
+    } catch {
+      // The browser copy is still there. The account list loads either way.
+    }
+  }
+  await loadOrders()
+})
 </script>
 
 <style scoped lang="scss">

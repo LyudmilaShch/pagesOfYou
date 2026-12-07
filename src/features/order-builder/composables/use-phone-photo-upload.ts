@@ -22,7 +22,7 @@ export function usePhonePhotoUpload(options: {
   getScope: () => PhotoGalleryScope
   getPhotos: () => GalleryPhoto[]
   setPhotos: (photos: GalleryPhoto[]) => void
-  onNewPhoto: (url: string) => Promise<void>
+  onNewPhoto: (photo: GalleryPhoto) => Promise<void>
 }) {
   const dialogOpen = ref(false)
   const session = ref<StoredPhoneUploadSession | null>(null)
@@ -111,7 +111,7 @@ export function usePhonePhotoUpload(options: {
     }
     newCount.value += fromPhone.length
     for (const photo of fromPhone) {
-      placeChain = placeChain.then(() => options.onNewPhoto(photo.url)).catch(() => undefined)
+      placeChain = placeChain.then(() => options.onNewPhoto(photo)).catch(() => undefined)
     }
   }
 

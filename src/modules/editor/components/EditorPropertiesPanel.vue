@@ -1054,6 +1054,7 @@
             :model-value="aiTextElement.previewPlaceholderText ?? ''"
             label="Текст"
             multiline
+            autosize
             :rows="4"
             @update:model-value="patchElement({ previewPlaceholderText: $event })"
           />
