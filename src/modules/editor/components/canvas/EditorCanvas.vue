@@ -448,7 +448,7 @@ import { installTextFontWatch, textFontRevision } from '../../utils/custom-fonts
 import { remeasureRenderedText } from '../../utils/text-measure.util'
 import { isTextPlaceholderType } from '../../utils/normalize-text-placeholder.util'
 import type { PageElement } from '../../models'
-import { isGroupElement } from '../../models'
+import { isAiTextElement, isGroupElement, isTextElement, isTocElement } from '../../models'
 
 // Only ever true for AdminOrderPrintPage.vue's headless-screenshot route (see its own doc comment)
 // — hides the toolbar/breadcrumb/preview-banner chrome below so a Puppeteer screenshot is just the
@@ -1319,6 +1319,24 @@ function installOutlineClientRect(
 
 /** Rotated photo bitmap sticks out of the frame. The frame clip hides that overflow, but
  * Konva's own client rect still measures it, so the selection box grows past what is visible. */
+/** Text stroke is painted around the glyphs, but Konva's client rect grows by the full stroke
+ * and past the frame. The selection should stay on the text box the admin actually sized. */
+function visibleTextSelectionBounds(element: PageElement): SelectionOutlineRect | null {
+  if (!isTextElement(element) && !isAiTextElement(element) && !isTocElement(element)) {
+    return null
+  }
+  const effect = element.effect
+  if (effect?.type !== 'stroke' && effect?.type !== 'outlined') {
+    return null
+  }
+  return {
+    x: 0,
+    y: 0,
+    width: element.size.width,
+    height: Math.max(element.size.height, 1),
+  }
+}
+
 function visiblePhotoSelectionBounds(element: PageElement): SelectionOutlineRect | null {
   if (element.type !== 'photo-placeholder' || Math.abs(element.imageRotation ?? 0) <= 0.001) {
     return null
@@ -1361,9 +1379,11 @@ function prepareNodeForTransformer(
   )
   prepareInnerNodeForTransformer(node, size)
 
+  const visibleText = visibleTextSelectionBounds(element)
   const visiblePhoto = visiblePhotoSelectionBounds(element)
-  if (visiblePhoto) {
-    installOutlineClientRect(node, element, visiblePhoto)
+  const visible = visibleText ?? visiblePhoto
+  if (visible) {
+    installOutlineClientRect(node, element, visible)
   }
 }
 

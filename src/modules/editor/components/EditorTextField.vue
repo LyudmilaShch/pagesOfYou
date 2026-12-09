@@ -4,12 +4,15 @@
 
     <textarea
       v-if="multiline"
+      ref="textareaRef"
       class="editor-text-field__control editor-text-field__control--multiline"
       :value="modelValue"
       :rows="rows"
       :disabled="disabled"
       :placeholder="placeholder"
-      @change="onChange"
+      :style="autosize && grownHeight ? { height: `${grownHeight}px` } : undefined"
+      @input="onMultilineInput"
+      @change="onMultilineChange"
     />
     <input
       v-else
@@ -26,7 +29,9 @@
 </template>
 
 <script setup lang="ts">
-withDefaults(
+import { nextTick, onMounted, ref, watch } from 'vue'
+
+const props = withDefaults(
   defineProps<{
     modelValue: string
     label?: string
@@ -35,9 +40,12 @@ withDefaults(
     disabled?: boolean
     multiline?: boolean
     rows?: number
+    /** Grows with the text on the first keystroke, not only after a second edit. */
+    autosize?: boolean
   }>(),
   {
     rows: 2,
+    autosize: false,
   },
 )
 
@@ -45,9 +53,53 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const grownHeight = ref<number | null>(null)
+
+function grow(el: HTMLTextAreaElement): void {
+  el.style.height = 'auto'
+  const next = el.scrollHeight
+  el.style.height = `${next}px`
+  grownHeight.value = next
+}
+
 function onChange(event: Event): void {
   emit('update:modelValue', (event.target as HTMLInputElement | HTMLTextAreaElement).value)
 }
+
+function onMultilineInput(event: Event): void {
+  if (!props.autosize) {
+    return
+  }
+  const el = event.target as HTMLTextAreaElement
+  emit('update:modelValue', el.value)
+  grow(el)
+}
+
+function onMultilineChange(event: Event): void {
+  if (props.autosize) {
+    return
+  }
+  onChange(event)
+}
+
+async function growFromModel(): Promise<void> {
+  if (!props.autosize) {
+    return
+  }
+  await nextTick()
+  if (textareaRef.value) {
+    grow(textareaRef.value)
+  }
+}
+
+onMounted(() => {
+  void growFromModel()
+})
+
+watch(() => props.modelValue, () => {
+  void growFromModel()
+})
 </script>
 
 <style scoped lang="scss">

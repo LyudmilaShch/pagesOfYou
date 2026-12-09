@@ -7,12 +7,16 @@ import type { JournalPage } from '../types/order.types'
 export interface AutoFillPlaceholder {
   elementId: string
   aspectRatio: number
+  /** Slot area in page points. Missing when the caller only knows the aspect. */
+  area?: number
 }
 
 export interface AutoFillPhoto {
   id: string
   url: string
   aspectRatio: number
+  /** Pixel area. Null when the file was stored without dimensions. */
+  area?: number | null
 }
 
 type OrientationBucket = 'landscape' | 'portrait' | 'square'
@@ -27,59 +31,65 @@ function getOrientationBucket(aspectRatio: number): OrientationBucket {
   return 'square'
 }
 
-/** Lower is better. Orientation mismatch dominates the score; within the same orientation,
- * ranked by how close the aspect ratios are (log-ratio so e.g. 2:1 vs 1:1 and 1:1 vs 1:2 score
- * the same distance). */
-function matchScore(placeholderAspect: number, photoAspect: number): number {
+/** Lower is better. Orientation mismatch dominates. Within one orientation, aspect closeness
+ * and relative size both count: a large photo should land in a large slot, a small one in a
+ * small slot. Shares are relative to the current pools so page-points and pixels can be compared. */
+function matchScore(
+  placeholder: AutoFillPlaceholder,
+  photo: AutoFillPhoto,
+  maxSlotArea: number,
+  maxPhotoArea: number,
+): number {
   const orientationPenalty =
-    getOrientationBucket(placeholderAspect) === getOrientationBucket(photoAspect) ? 0 : 10
-  const aspectDistance = Math.abs(Math.log(placeholderAspect) - Math.log(photoAspect))
-  return orientationPenalty + aspectDistance
-}
-
-function findBestMatch(pool: AutoFillPhoto[], placeholder: AutoFillPlaceholder): AutoFillPhoto | null {
-  let best: AutoFillPhoto | null = null
-  let bestScore = Infinity
-
-  for (const photo of pool) {
-    const score = matchScore(placeholder.aspectRatio, photo.aspectRatio)
-    if (score < bestScore) {
-      bestScore = score
-      best = photo
-    }
-  }
-
-  return best
+    getOrientationBucket(placeholder.aspectRatio) === getOrientationBucket(photo.aspectRatio) ? 0 : 10
+  const aspectDistance = Math.abs(Math.log(placeholder.aspectRatio) - Math.log(photo.aspectRatio))
+  const slotArea = placeholder.area ?? 0
+  const photoArea = photo.area ?? 0
+  const sizePenalty =
+    slotArea > 0 && photoArea > 0 && maxSlotArea > 0 && maxPhotoArea > 0
+      ? Math.abs(slotArea / maxSlotArea - photoArea / maxPhotoArea) * 2
+      : 0
+  return orientationPenalty + aspectDistance + sizePenalty
 }
 
 /** Best-effort, never blocks: assigns as many placeholders as it reasonably can and leaves the
- * rest for the caller to report as unfilled. Placeholders are matched in the order given — the
- * caller controls page/tree ordering, this only does the pairing. Each photo is used at most
- * once — if there are more empty placeholders than photos, the leftover placeholders stay empty
- * rather than repeat a photo elsewhere in the journal. */
+ * rest for the caller to report as unfilled. Pairing is global — the best slot/photo pair is
+ * taken first — so a small slot listed earlier cannot claim the only photo that fits a large
+ * slot. Each photo is used at most once. */
 export function matchPhotosToPlaceholders(
   placeholders: AutoFillPlaceholder[],
   photos: AutoFillPhoto[],
 ): Map<string, string> {
   const assignments = new Map<string, string>()
+  const remainingSlots = [...placeholders]
+  const remainingPhotos = [...photos]
 
-  if (placeholders.length === 0 || photos.length === 0) {
-    return assignments
-  }
+  while (remainingSlots.length > 0 && remainingPhotos.length > 0) {
+    const maxSlotArea = Math.max(0, ...remainingSlots.map((slot) => slot.area ?? 0))
+    const maxPhotoArea = Math.max(0, ...remainingPhotos.map((photo) => photo.area ?? 0))
+    let bestSlot = 0
+    let bestPhoto = 0
+    let bestScore = Infinity
 
-  const usedPhotoIds = new Set<string>()
-
-  for (const placeholder of placeholders) {
-    const pool = photos.filter((photo) => !usedPhotoIds.has(photo.id))
-    if (pool.length === 0) {
-      break
+    for (let slotIndex = 0; slotIndex < remainingSlots.length; slotIndex += 1) {
+      for (let photoIndex = 0; photoIndex < remainingPhotos.length; photoIndex += 1) {
+        const score = matchScore(
+          remainingSlots[slotIndex],
+          remainingPhotos[photoIndex],
+          maxSlotArea,
+          maxPhotoArea,
+        )
+        if (score < bestScore) {
+          bestScore = score
+          bestSlot = slotIndex
+          bestPhoto = photoIndex
+        }
+      }
     }
 
-    const best = findBestMatch(pool, placeholder)
-    if (best) {
-      assignments.set(placeholder.elementId, best.url)
-      usedPhotoIds.add(best.id)
-    }
+    assignments.set(remainingSlots[bestSlot].elementId, remainingPhotos[bestPhoto].url)
+    remainingSlots.splice(bestSlot, 1)
+    remainingPhotos.splice(bestPhoto, 1)
   }
 
   return assignments
@@ -104,11 +114,12 @@ export function applyAutoFillToJournalPages(
   journalPages: JournalPage[],
   photos: GalleryPhoto[],
 ): AutoFillJournalPagesResult {
-  const availablePhotos: AutoFillPhoto[] = photos
-    .filter((photo): photo is GalleryPhoto & { width: number; height: number } =>
-      Boolean(photo.width && photo.height),
-    )
-    .map((photo) => ({ id: photo.id, url: photo.url, aspectRatio: photo.width / photo.height }))
+  const availablePhotos: AutoFillPhoto[] = photos.map((photo) => ({
+    id: photo.id,
+    url: photo.url,
+    aspectRatio: photo.width && photo.height ? photo.width / photo.height : 1,
+    area: photo.width && photo.height ? photo.width * photo.height : null,
+  }))
 
   const changedPages: AutoFillJournalPagesResult['changedPages'] = []
   let filledCount = 0
@@ -125,9 +136,12 @@ export function applyAutoFillToJournalPages(
 
     walkTree(canvas.elements, (element) => {
       if (element.type === 'photo-placeholder' && !element.defaultImageUrl) {
+        const width = element.size.width > 0 ? element.size.width : 1
+        const height = element.size.height > 0 ? element.size.height : 1
         emptyPlaceholders.push({
           elementId: element.id,
-          aspectRatio: element.size.width / element.size.height,
+          aspectRatio: width / height,
+          area: width * height,
         })
       }
     })

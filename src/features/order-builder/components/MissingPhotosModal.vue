@@ -180,7 +180,6 @@ import { getJournalPageDisplayName } from '../utils/journal-structure.util'
 import {
   collectPhotoSlotPreview,
   countEmptyPhotoSlots,
-  findNextEmptyAutoFillSlot,
   missingPhotoLine,
   presentCustomerPages,
 } from '../utils/missing-photos.util'
@@ -358,20 +357,6 @@ function goToUsage(entry: PhotoUsage): void {
 
 const canvasDataByPageId = computed(() => presentCustomerPages(store.order?.journalPages ?? []))
 
-async function autoPlacePhoto(url: string): Promise<void> {
-  const slot = findNextEmptyAutoFillSlot(store.order?.journalPages ?? [])
-  if (!slot) {
-    return
-  }
-  try {
-    await store.savePlaceholders(slot.journalPageId, [
-      { elementId: slot.elementId, valueType: 'PHOTO', jsonValue: { url } },
-    ])
-  } catch {
-    // Best-effort — the photo is still safely in the gallery either way.
-  }
-}
-
 async function uploadFiles(files: File[]): Promise<void> {
   if (files.length === 0) {
     return
@@ -384,7 +369,6 @@ async function uploadFiles(files: File[]): Promise<void> {
       const dimensions = await getImageDimensions(file).catch(() => undefined)
       const uploaded = await photoGalleryApi.upload(galleryScope.value, file, dimensions)
       photos.value = [uploaded, ...photos.value]
-      await autoPlacePhoto(uploaded.url)
     })
   } finally {
     uploading.value = false

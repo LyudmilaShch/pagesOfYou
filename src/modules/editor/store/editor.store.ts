@@ -835,6 +835,66 @@ export const useEditorStore = defineStore('editor', () => {
     printCropWarningSuppressed.value = suppressed
   }
 
+  const pendingAiTextGrow = new Set<string>()
+
+  /** AI text keeps the width the admin drew and only grows downward to the written text.
+   * The first measurement before the face is ready is too short and used to stick, so a second
+   * edit was needed before the block actually grew. Wait for the fonts, then grow once. */
+  function growAiTextBox(id: string): void {
+    if (!document.value) {
+      return
+    }
+
+    const location = locateNode(document.value.canvasData.elements, id)
+    if (!location || !isAiTextElement(location.node)) {
+      return
+    }
+
+    const element = location.node
+    const text = element.previewPlaceholderText?.trim()
+    if (!text) {
+      return
+    }
+
+    const shown = element.textTransform === 'uppercase' ? text.toUpperCase() : text
+    const contentHeight = Math.ceil(
+      measureKonvaText({
+        text: shown,
+        element: element as unknown as TextPlaceholder,
+        maxWidth: Math.max(1, element.size.width),
+      }).textHeight,
+    )
+    if (contentHeight <= element.size.height + 1) {
+      return
+    }
+
+    const size = { width: element.size.width, height: contentHeight }
+    location.siblings[location.index] = {
+      ...element,
+      size,
+      position: positionForTopLeftAnchor(element.position, element.size, size, element.rotation),
+    } as PageElement
+  }
+
+  function scheduleAiTextGrow(id: string): void {
+    const run = (): void => {
+      growAiTextBox(id)
+    }
+    const fonts = typeof globalThis.document === 'undefined' ? undefined : globalThis.document.fonts
+    if (!fonts || fonts.status === 'loaded') {
+      run()
+      return
+    }
+    if (pendingAiTextGrow.has(id)) {
+      return
+    }
+    pendingAiTextGrow.add(id)
+    void fonts.ready.then(() => {
+      pendingAiTextGrow.delete(id)
+      run()
+    })
+  }
+
   function recalculateTextElementSize(
     id: string,
     displayText?: string | null,
@@ -2656,6 +2716,23 @@ export const useEditorStore = defineStore('editor', () => {
           } as PageElement
         }
       }
+    }
+
+    const aiTextMetricsChanged =
+      isAiTextElement(updated) &&
+      !options?.skipTextLayoutRecalc &&
+      (patch.previewPlaceholderText != null ||
+        patch.fontSize != null ||
+        patch.fontFamily != null ||
+        patch.fontWeight != null ||
+        patch.fontItalic != null ||
+        patch.lineHeight != null ||
+        patch.letterSpacing != null ||
+        patch.textAlign != null ||
+        patch.textTransform != null ||
+        patch.size?.width != null)
+    if (aiTextMetricsChanged) {
+      scheduleAiTextGrow(id)
     }
 
     if (!options?.live) {
