@@ -3,7 +3,6 @@ import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { mapTree, walkTree } from '@/modules/editor/utils/element-tree.util'
 import type { GalleryPhoto } from '../api/photo-gallery.api'
 import type { JournalPage } from '../types/order.types'
-import { collectEmptyAutoFillSlots } from './missing-photos.util'
 
 export interface AutoFillPlaceholder {
   elementId: string
@@ -18,10 +17,6 @@ export interface AutoFillPhoto {
   aspectRatio: number
   /** Pixel area. Null when the file was stored without dimensions. */
   area?: number | null
-}
-
-export interface EmptyPhotoSlot extends AutoFillPlaceholder {
-  journalPageId: string
 }
 
 type OrientationBucket = 'landscape' | 'portrait' | 'square'
@@ -98,78 +93,6 @@ export function matchPhotosToPlaceholders(
   }
 
   return assignments
-}
-
-/** One new photo against the empty slots. Same score as a full distribution, so upload-time
- * placement and the "distribute" button agree on size. */
-export function pickBestPlaceholder<T extends AutoFillPlaceholder>(
-  placeholders: T[],
-  photo: AutoFillPhoto,
-): T | null {
-  if (placeholders.length === 0) {
-    return null
-  }
-
-  const maxSlotArea = Math.max(0, ...placeholders.map((slot) => slot.area ?? 0))
-  const maxPhotoArea = photo.area ?? 0
-  let best = placeholders[0]
-  let bestScore = Infinity
-
-  for (const placeholder of placeholders) {
-    const score = matchScore(placeholder, photo, maxSlotArea, maxPhotoArea)
-    if (score < bestScore) {
-      bestScore = score
-      best = placeholder
-    }
-  }
-
-  return best
-}
-
-/** Empty customer slots (not the cover, not an anketa binding, not an admin sample) with the
- * geometry auto-fill scores against. */
-export function listEmptyPhotoSlots(journalPages: JournalPage[]): EmptyPhotoSlot[] {
-  const targets = collectEmptyAutoFillSlots(journalPages)
-  if (targets.length === 0) {
-    return []
-  }
-
-  const sizeByKey = new Map<string, { width: number; height: number }>()
-  for (const page of journalPages) {
-    const canvas = normalizeCanvasData(page.pageSnapshot)
-    walkTree(canvas.elements, (element) => {
-      if (element.type === 'photo-placeholder') {
-        sizeByKey.set(`${page.id}:${element.id}`, element.size)
-      }
-    })
-  }
-
-  return targets.map((target) => {
-    const size = sizeByKey.get(`${target.journalPageId}:${target.elementId}`)
-    const width = size && size.width > 0 ? size.width : 1
-    const height = size && size.height > 0 ? size.height : 1
-    return {
-      journalPageId: target.journalPageId,
-      elementId: target.elementId,
-      aspectRatio: width / height,
-      area: width * height,
-    }
-  })
-}
-
-/** Where one freshly uploaded photo should go, given its pixel size. */
-export function bestEmptyAutoFillSlot(
-  journalPages: JournalPage[],
-  photo: { width: number | null; height: number | null },
-): { journalPageId: string; elementId: string } | null {
-  const slots = listEmptyPhotoSlots(journalPages)
-  const chosen = pickBestPlaceholder(slots, {
-    id: 'next',
-    url: '',
-    aspectRatio: photo.width && photo.height ? photo.width / photo.height : 1,
-    area: photo.width && photo.height ? photo.width * photo.height : null,
-  })
-  return chosen ? { journalPageId: chosen.journalPageId, elementId: chosen.elementId } : null
 }
 
 export interface AutoFillJournalPagesResult {

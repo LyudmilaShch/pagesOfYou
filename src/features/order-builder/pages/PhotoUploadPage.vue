@@ -210,36 +210,36 @@
             </div>
 
             <PhotoUploadFormatsHint />
-            <button type="button" class="photo-upload-page__phone" @click="openPhoneUpload">
-              <v-icon size="18">mdi-qrcode</v-icon>
-              С телефона
-            </button>
-            <PhotoUploadErrorList :messages="uploadErrors" />
-
-            <p class="photo-upload-page__stats">
-              <span>{{ photos.length }} фото</span>
-              <button
-                v-if="missingPhotoCount > 0"
-                type="button"
-                class="photo-upload-page__stats-gap"
-                @click="openHolesModal('list')"
-              >
-                · {{ missingPhotoCount }} не на месте
+            <div class="photo-upload-page__place">
+              <button type="button" class="photo-upload-page__phone" @click="openPhoneUpload">
+                <v-icon size="18">mdi-qrcode</v-icon>
+                С телефона
               </button>
-            </p>
-            <v-btn
-              v-if="photos.length > 0"
-              variant="outlined"
-              color="primary"
-              block
-              class="photo-upload-page__distribute"
-              prepend-icon="mdi-auto-fix"
-              :loading="distributing"
-              :disabled="missingPhotoCount === 0"
-              @click="distributePhotos"
-            >
-              Распределить автоматически
-            </v-btn>
+              <p class="photo-upload-page__stats">
+                <span>{{ photos.length }} фото</span>
+                <button
+                  v-if="missingPhotoCount > 0"
+                  type="button"
+                  class="photo-upload-page__stats-gap"
+                  @click="openHolesModal('list')"
+                >
+                  · {{ missingPhotoCount }} не на месте
+                </button>
+              </p>
+              <button
+                v-if="photos.length > 0"
+                type="button"
+                class="photo-upload-page__distribute"
+                :disabled="distributing || missingPhotoCount === 0"
+                :aria-busy="distributing"
+                @click="distributePhotos"
+              >
+                <v-progress-circular v-if="distributing" indeterminate size="14" width="2" color="primary" />
+                <v-icon v-else size="16">mdi-auto-fix</v-icon>
+                Распределить автоматически
+              </button>
+            </div>
+            <PhotoUploadErrorList :messages="uploadErrors" />
             <div v-if="photos.length > 0" class="photo-upload-page__grid-header">
               <span class="photo-upload-page__grid-title text-body-sm text-secondary">Загруженные фото</span>
             </div>
@@ -435,7 +435,7 @@ import {
   presentCustomerPages,
   collectPhotoSlotPreview,
 } from '../utils/missing-photos.util'
-import { applyAutoFillToJournalPages, bestEmptyAutoFillSlot } from '../utils/auto-fill-photos.util'
+import { applyAutoFillToJournalPages } from '../utils/auto-fill-photos.util'
 import QuestionnaireBook from '../components/questionnaire/QuestionnaireBook.vue'
 import PhotoTouchDragGhost from '../components/PhotoTouchDragGhost.vue'
 import { usePhotoTouchDrag } from '../composables/use-photo-touch-drag'
@@ -491,7 +491,9 @@ const phoneUpload = usePhonePhotoUpload({
   setPhotos: (next) => {
     photos.value = next
   },
-  onNewPhoto: (photo) => autoPlacePhoto(photo),
+  // New phone photos only join the gallery. Slots are filled by «Распределить автоматически»,
+  // or when the customer drags a photo / picks one for a slot.
+  onNewPhoto: async () => undefined,
 })
 const uploading = ref(false)
 const uploadTotal = ref(0)
@@ -504,10 +506,9 @@ const pendingUploadCount = computed(() =>
 const uploadErrors = ref<string[]>([])
 const isDragActive = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
-// Photos auto-place as they upload (see `autoPlacePhoto`) — this just lets the user override that
-// afterwards by dragging a specific photo from the grid onto a specific spread in the book. On
-// mobile it's always on (see `isMobileViewport`) since dragging is the only way to place a photo
-// there — there's no separate toggle button shown, only the desktop grid-header offers one.
+// Dragging a thumb onto a spread (or picking a photo for one slot) is a manual placement.
+// Nothing is put into a slot on upload, from the phone, or from the «не на месте» dialog —
+// that only happens from «Распределить автоматически». On mobile dragging is always available.
 // Same threshold as the `mobile-only` SCSS mixin (`$breakpoint-mobile-max: 767px`).
 const { isMobile: isMobileViewport, isTablet } = useViewport()
 
@@ -743,21 +744,6 @@ function markPhotoLoaded(id: string, event: Event): void {
   loadedPhotoIds.value = next
 }
 
-async function autoPlacePhoto(photo: { url: string; width: number | null; height: number | null }): Promise<void> {
-  const slot = bestEmptyAutoFillSlot(store.order?.journalPages ?? [], photo)
-  if (!slot) {
-    return
-  }
-  try {
-    await store.savePlaceholders(slot.journalPageId, [
-      { elementId: slot.elementId, valueType: 'PHOTO', jsonValue: { url: photo.url } },
-    ])
-  } catch {
-    // Best-effort — the photo is still safely in the gallery either way; the user can place it
-    // manually later via the advanced editor if auto-placement failed.
-  }
-}
-
 async function distributePhotos(): Promise<void> {
   if (!store.order || distributing.value) {
     return
@@ -800,7 +786,6 @@ async function uploadFiles(files: File[]): Promise<void> {
         const uploaded = await photoGalleryApi.upload(galleryScope.value, file, dimensions)
         phoneUpload.noteFromDesktop(uploaded.id)
         photos.value = prependUniqueById(photos.value, uploaded)
-        await autoPlacePhoto(uploaded)
       } finally {
         uploadedCount.value += 1
       }
@@ -1690,13 +1675,25 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 
+// Desktop: «С телефона» and «Распределить автоматически» share one row, the counter sits under them.
+// Mobile: the phone button is hidden, and the distribute button shrinks to the right of the counter.
+.photo-upload-page__place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: $spacing-2;
+  row-gap: $spacing-3;
+  align-items: center;
+  margin-top: $spacing-3;
+}
+
 .photo-upload-page__phone {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: $spacing-2;
-  width: 100%;
-  margin-top: $spacing-3;
+  min-width: 0;
   padding: $spacing-3 $spacing-4;
   border: 1px solid $border-default;
   border-radius: $radius-lg;
@@ -1713,29 +1710,83 @@ onBeforeUnmount(() => {
     border-color: $accent;
     background: $accent-tint;
   }
+}
 
-  @include mobile-only {
-    display: none;
+.photo-upload-page__distribute {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-2;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid $accent;
+  border-radius: $radius-lg;
+  background: $bg-elevated;
+  color: $accent;
+  font: inherit;
+  font-size: $font-size-body-sm;
+  font-weight: $font-weight-semibold;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+
+  &:hover:not(:disabled) {
+    border-color: $accent-deep;
+    background: $accent-tint;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 }
 
 .photo-upload-page__stats {
+  grid-column: 1 / -1;
+  grid-row: 2;
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: $spacing-2;
-  margin: $spacing-4 0 0;
+  margin: 0;
   font-size: $font-size-body-sm;
   font-weight: $font-weight-semibold;
   color: $text-primary;
-
-  @include mobile-only {
-    margin-top: $spacing-2;
-  }
 }
 
-.photo-upload-page__distribute {
-  margin-top: $spacing-3;
+@include mobile-only {
+  .photo-upload-page__place {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0;
+    margin-top: $spacing-2;
+  }
+
+  .photo-upload-page__phone {
+    display: none;
+  }
+
+  .photo-upload-page__stats {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .photo-upload-page__distribute {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    max-width: 100%;
+    gap: $spacing-1;
+    padding: $spacing-1 $spacing-2;
+    border-radius: $radius-md;
+    font-size: $font-size-caption;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: center;
+  }
 }
 
 .photo-upload-page__stats-gap {
@@ -2156,6 +2207,7 @@ onBeforeUnmount(() => {
   .photo-upload-page__btn-back,
   .photo-upload-page__btn-next,
   .photo-upload-page__phone,
+  .photo-upload-page__distribute,
   .photo-upload-page__usage-item {
     min-height: 44px;
   }

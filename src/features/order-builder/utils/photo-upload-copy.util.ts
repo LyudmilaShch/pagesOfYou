@@ -12,7 +12,7 @@ export function photoUploadIntro(count: number): string {
   const placement = 'Хотите изменить расположение? Перетащите фото из галереи на нужную страницу.'
   if (count > 0) {
     const word = pluralize(count, 'фотографию', 'фотографии', 'фотографий')
-    return `Загрузите ${count} ${word} — мы автоматически расставим их по страницам журнала. ${placement}`
+    return `Загрузите ${count} ${word} — разложить по страницам можно кнопкой «Распределить автоматически». ${placement}`
   }
   return `Фото расставлены. ${placement}`
 }
