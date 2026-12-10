@@ -74,7 +74,9 @@
              progress, same pattern as PhotoUploadPage.vue's own intro-mobile). -->
         <div class="questionnaire-page__book-column" aria-label="Развороты журнала">
           <QuestionnaireBook
+            ref="bookRef"
             :fit-height="isTablet"
+            :hide-nav="isTablet"
             :pages="store.order?.journalPages ?? []"
             :canvas-data-by-page-id="canvasDataByPageId"
             :focus-page-id="focusPageId"
@@ -88,7 +90,31 @@
             :ai-usage="store.aiUsage"
             @edit-ai-text="openAiTextEditor"
             @regenerate-ai-text="handleRegenerateAiText"
-          />
+            @update:viewing="bookViewing = $event"
+          >
+            <template #nav-overlay>
+              <button
+                v-if="isTablet"
+                type="button"
+                class="questionnaire-page__book-arrow questionnaire-page__book-arrow--prev"
+                aria-label="Предыдущая страница"
+                :disabled="!bookViewing || bookViewing.index <= 0"
+                @click="bookRef?.flip('prev')"
+              >
+                <v-icon size="18">mdi-chevron-left</v-icon>
+              </button>
+              <button
+                v-if="isTablet"
+                type="button"
+                class="questionnaire-page__book-arrow questionnaire-page__book-arrow--next"
+                aria-label="Следующая страница"
+                :disabled="!bookViewing || bookViewing.index >= bookViewing.total - 1"
+                @click="bookRef?.flip('next')"
+              >
+                <v-icon size="18">mdi-chevron-right</v-icon>
+              </button>
+            </template>
+          </QuestionnaireBook>
         </div>
 
         <!-- Mobile-only — static title/description (not the per-question one below, which stays
@@ -458,6 +484,8 @@ const ORDER_STEPS = [
 
 // Same threshold as the `mobile-only` SCSS mixin (`$breakpoint-mobile-max: 767px`).
 const { isMobile: isMobileViewport, isTablet } = useViewport()
+const bookRef = ref<InstanceType<typeof QuestionnaireBook> | null>(null)
+const bookViewing = ref<{ index: number; total: number; label: string } | null>(null)
 
 const isLoading = ref(true)
 const loadErrorMessage = ref<string | null>(null)
@@ -2120,13 +2148,53 @@ onUnmounted(() => {
 
 @include tablet-landscape {
   .questionnaire-page__book-column {
-    flex-basis: 42%;
+    // A bit more of the row for the journal, a bit less for the questions.
+    flex-basis: 58%;
   }
 
   .questionnaire-page__btn-back,
   .questionnaire-page__btn-next {
     height: 44px !important;
     min-height: 44px !important;
+  }
+}
+
+.questionnaire-page__book-arrow {
+  display: none;
+
+  @include tablet-only {
+    display: flex;
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    transform: translateY(-50%);
+    border: none;
+    border-radius: 50%;
+    background: $bg-elevated;
+    color: $text-primary;
+    box-shadow: 0 2px 8px rgba($black, 0.16);
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+}
+
+.questionnaire-page__book-arrow--prev {
+  @include tablet-only {
+    left: -6px;
+  }
+}
+
+.questionnaire-page__book-arrow--next {
+  @include tablet-only {
+    right: -6px;
   }
 }
 

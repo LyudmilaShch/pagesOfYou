@@ -99,8 +99,8 @@
             :pending-element-ids="EMPTY_ELEMENT_IDS"
             drop-enabled
             show-structure-controls
-            :show-view-toggle="false"
-            :hide-nav="isMobileViewport"
+            :show-view-toggle="isTablet"
+            :hide-nav="isMobileViewport || isTablet"
             :fit-height="isMobileViewport || isTablet"
             :zoom-enabled="true"
             crop-enabled
@@ -212,7 +212,6 @@
               </p>
             </div>
 
-            <PhotoUploadFormatsHint />
             <button type="button" class="photo-upload-page__phone" @click="openPhoneUpload">
               <v-icon size="18">mdi-qrcode</v-icon>
               С телефона
@@ -289,6 +288,8 @@
                 </div>
               </div>
             </div>
+
+            <PhotoUploadFormatsHint />
 
           </div>
           </div>
@@ -1372,6 +1373,18 @@ onBeforeUnmount(() => {
     border-radius: $radius-md;
     background: $bg-tertiary;
   }
+
+  @include tablet-only {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: $spacing-2;
+    margin-top: $spacing-2;
+    padding: $spacing-2 $spacing-8 $spacing-2 $spacing-2;
+    border-radius: $radius-md;
+    background: $bg-tertiary;
+  }
 }
 
 .photo-upload-page__book-hint-icon {
@@ -1420,31 +1433,39 @@ onBeforeUnmount(() => {
 
 // ── Mobile-only round prev/next arrows over the book, same as the reference design — desktop
 // keeps QuestionnaireBook's own built-in arrows (only hidden on mobile via hide-nav). ───────────
+@mixin photo-book-edge-arrow {
+  display: flex;
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 50%;
+  background: $bg-elevated;
+  color: $text-primary;
+  box-shadow: 0 2px 8px rgba($black, 0.16);
+  cursor: pointer;
+  transition: opacity 150ms ease;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
 .photo-upload-page__book-arrow {
   display: none;
 
   @include mobile-only {
-    display: flex;
-    position: absolute;
-    top: 50%;
-    z-index: 2;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    transform: translateY(-50%);
-    border: none;
-    border-radius: 50%;
-    background: $bg-elevated;
-    color: $text-primary;
-    box-shadow: 0 2px 8px rgba($black, 0.16);
-    cursor: pointer;
-    transition: opacity 150ms ease;
+    @include photo-book-edge-arrow;
+  }
 
-    &:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
+  @include tablet-only {
+    @include photo-book-edge-arrow;
   }
 }
 
@@ -1454,10 +1475,18 @@ onBeforeUnmount(() => {
     // it, so it reads as attached to the page edge itself instead of floating inside the card.
     left: -6px;
   }
+
+  @include tablet-only {
+    left: -6px;
+  }
 }
 
 .photo-upload-page__book-arrow--next {
   @include mobile-only {
+    right: -6px;
+  }
+
+  @include tablet-only {
     right: -6px;
   }
 }
@@ -1567,6 +1596,12 @@ onBeforeUnmount(() => {
   }
 
   @include tablet-step-description;
+
+  // The 480px cap stopped the sentence short of the tablet row and left an empty
+  // band beside it. Let the line use the content width.
+  @include tablet-only {
+    max-width: none;
+  }
 }
 
 // ── Dropzone ───────────────────────────────────────────────────────────────────────────────
@@ -1960,8 +1995,9 @@ onBeforeUnmount(() => {
   border-bottom: none;
 }
 
-@include tablet-only {
+@include tablet-portrait {
   // Column stack, like the phone: title, a large book, then a compact gallery.
+  // Landscape keeps the side-by-side row (journal left, upload right).
   .photo-upload-page__body-inner {
     flex-direction: column;
     height: 100%;
@@ -2101,62 +2137,58 @@ onBeforeUnmount(() => {
 }
 
 @include tablet-landscape {
-  // The shared tablet column is a short full-width stage: a spread is then
-  // height-bound, page mode cannot enlarge, and the cover sits on the right.
-  // Give the book a definite taller strip, and in page mode narrow that strip
-  // to about one page plus a sliver so the existing scale clips the other half.
+  // Journal on the left, upload on the right — the row the column stack replaced.
+  // The drag hint sits under the book in the left column.
   .photo-upload-page__body-inner {
-    overflow-x: hidden;
-    overflow-y: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 54%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .photo-upload-page__intro-mobile {
-    padding-top: 0;
+    display: none;
   }
 
   .photo-upload-page__book-column {
-    flex: 0 0 auto;
-    width: 100%;
-    height: 440px;
+    grid-column: 1;
+    grid-row: 1;
+    flex: none;
+    width: auto;
+    height: auto;
     min-height: 0;
-    margin-inline: 0;
-    padding: $spacing-2 $spacing-4;
+    min-width: 0;
+    margin: 0;
+    padding: $spacing-4;
+    border-right: 1px solid $border-light;
+    border-bottom: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
 
     :deep(.questionnaire-book) {
-      gap: $spacing-2;
+      flex: 1 1 auto;
+      align-self: stretch;
+      width: 100%;
+      height: auto;
+      min-height: 0;
     }
   }
 
-  // The strip stays full width (same stage as the spread). Page mode's own
-  // scale only grows until the frame fills the strip HEIGHT, so a 360px-wide
-  // window still holds both halves. A window about one page wide lets that
-  // scale clip the other half down to a sliver, the way the phone does.
-  .photo-upload-page__book-column--page-mode {
-    width: 100%;
-    margin-inline: 0;
-    height: 440px;
-    min-height: 0;
-
-    :deep(.questionnaire-book--fit-height .questionnaire-book__perspective) {
-      width: 230px;
-      max-width: 100%;
-      margin-inline: auto;
-      align-self: center;
-      overflow: hidden;
-    }
+  .photo-upload-page__book-hint {
+    grid-column: 1;
+    grid-row: 2;
+    margin: 0 $spacing-4 $spacing-4;
   }
 
-  // Formats hint and «С телефона» live under the book. The body scrolls, and
-  // the extra bottom padding lets the button sit fully above the action bar.
   .photo-upload-page__main {
-    flex: 0 0 auto;
-    min-height: auto;
-  }
-
-  .photo-upload-page__main-scroll {
-    height: auto;
-    overflow: visible;
-    padding-bottom: calc(#{$spacing-8} + env(safe-area-inset-bottom, 0px));
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-width: 0;
+    min-height: 0;
   }
 
   .photo-upload-page__btn-back,

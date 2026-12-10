@@ -2042,7 +2042,16 @@ defineExpose({ flip, toggleViewFormat })
   .questionnaire-book__reorder-btn {
     gap: 3px;
     padding: 4px 10px;
-    font-size: 12px;
+    border-color: $accent;
+    background: $white;
+    color: $accent-deep;
+    font-size: 10px;
+
+    :deep(.v-icon) {
+      width: 12px !important;
+      height: 12px !important;
+      font-size: 12px !important;
+    }
   }
 }
 
@@ -2056,6 +2065,30 @@ defineExpose({ flip, toggleViewFormat })
 
   .questionnaire-book__reorder-btn {
     min-height: 44px;
+  }
+}
+
+// Tablet book chrome matches the phone: small edge arrows, a 28px page/spread
+// circle, and a compact pink «Развороты» pill. The 44px touch rule above is for
+// the rest of the tablet, not these controls.
+@include tablet-only {
+  .questionnaire-book__arrow {
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    border: none;
+    background: $bg-elevated;
+    box-shadow: 0 2px 8px rgba($black, 0.16);
+  }
+
+  .questionnaire-book__view-toggle {
+    width: 28px;
+    height: 28px;
+    min-height: 0;
+  }
+
+  .questionnaire-book__reorder-btn {
+    min-height: 0;
   }
 }
 
