@@ -152,25 +152,6 @@
           </button>
         </div>
 
-        <!-- Mobile-only — replaces the book's own built-in nav row (hidden via hide-nav above). -->
-        <div v-if="!bookHintDismissed" class="photo-upload-page__book-hint">
-          <span class="photo-upload-page__book-hint-icon" aria-hidden="true">
-            <v-icon size="18">mdi-gesture-swipe-horizontal</v-icon>
-          </span>
-          <p class="photo-upload-page__book-hint-text">
-            Перетащите фото из галереи на страницу журнала. Вы также можете листать журнал и
-            выбрать другую страницу.
-          </p>
-          <button
-            type="button"
-            class="photo-upload-page__book-hint-close"
-            aria-label="Закрыть подсказку"
-            @click="bookHintDismissed = true"
-          >
-            <v-icon size="14">mdi-close</v-icon>
-          </button>
-        </div>
-
         <main class="photo-upload-page__main">
           <div class="photo-upload-page__main-scroll">
           <div class="photo-upload-page__container">
@@ -181,6 +162,25 @@
                 {{ photoUploadIntro(photosToUpload) }}
               </p>
             </header>
+
+            <!-- Under the book on a phone and in portrait; in the upload column on landscape. -->
+            <div v-if="!bookHintDismissed" class="photo-upload-page__book-hint">
+              <span class="photo-upload-page__book-hint-icon" aria-hidden="true">
+                <v-icon size="18">mdi-gesture-swipe-horizontal</v-icon>
+              </span>
+              <p class="photo-upload-page__book-hint-text">
+                Перетащите фото из галереи на страницу журнала. Вы также можете листать журнал и
+                выбрать другую страницу.
+              </p>
+              <button
+                type="button"
+                class="photo-upload-page__book-hint-close"
+                aria-label="Закрыть подсказку"
+                @click="bookHintDismissed = true"
+              >
+                <v-icon size="14">mdi-close</v-icon>
+              </button>
+            </div>
 
             <div
               class="photo-upload-page__dropzone"
@@ -1380,8 +1380,11 @@ onBeforeUnmount(() => {
     flex-shrink: 0;
     align-items: center;
     gap: $spacing-2;
-    margin-top: $spacing-2;
-    padding: $spacing-2 $spacing-8 $spacing-2 $spacing-2;
+    margin-top: $spacing-3;
+    margin-bottom: $spacing-3;
+    // The close control is in the row, so the bar grows around it instead of
+    // letting a 44px absolute button hang onto the photos.
+    padding: $spacing-2;
     border-radius: $radius-md;
     background: $bg-tertiary;
   }
@@ -1428,6 +1431,12 @@ onBeforeUnmount(() => {
   &:hover {
     background: $bg-elevated;
     color: $text-secondary;
+  }
+
+  @include tablet-only {
+    position: static;
+    align-self: center;
+    flex-shrink: 0;
   }
 }
 
@@ -2137,12 +2146,11 @@ onBeforeUnmount(() => {
 }
 
 @include tablet-landscape {
-  // Journal on the left, upload on the right — the row the column stack replaced.
-  // The drag hint sits under the book in the left column.
+  // Journal on the left, upload on the right. The drag hint lives in the upload column.
   .photo-upload-page__body-inner {
     display: grid;
     grid-template-columns: minmax(0, 54%) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr);
     height: 100%;
     min-height: 0;
     overflow: hidden;
@@ -2178,15 +2186,9 @@ onBeforeUnmount(() => {
     }
   }
 
-  .photo-upload-page__book-hint {
-    grid-column: 1;
-    grid-row: 2;
-    margin: 0 $spacing-4 $spacing-4;
-  }
-
   .photo-upload-page__main {
     grid-column: 2;
-    grid-row: 1 / span 2;
+    grid-row: 1;
     min-width: 0;
     min-height: 0;
   }
