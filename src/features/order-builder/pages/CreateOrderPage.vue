@@ -647,6 +647,8 @@ async function handleNext(): Promise<void> {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .create-order__topbar-inner {
@@ -714,6 +716,7 @@ async function handleNext(): Promise<void> {
   }
 
   @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .create-order__stepper-item {
@@ -734,6 +737,7 @@ async function handleNext(): Promise<void> {
     background: $border-default;
 
     @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 }
 
@@ -782,6 +786,7 @@ async function handleNext(): Promise<void> {
   }
 
   @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .create-order__stepper-label {
@@ -796,6 +801,7 @@ async function handleNext(): Promise<void> {
   }
 
   @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -879,13 +885,11 @@ async function handleNext(): Promise<void> {
   // Columns match the 3:4 cover, so the card hugs the photo instead of
   // stretching across the row. Tracks start at the same left edge as the heading.
   @include tablet-portrait {
-    grid-template-columns: repeat(2, min(280px, calc(34dvh * 3 / 4)));
-    justify-content: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   @include tablet-landscape {
-    grid-template-columns: repeat(3, clamp(148px, calc((100dvh - 500px) * 0.7), 188px));
-    justify-content: start;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   @include desktop-up {
@@ -932,6 +936,8 @@ async function handleNext(): Promise<void> {
     z-index: 10;
     padding-bottom: calc(#{$spacing-4} + env(safe-area-inset-bottom, 0px));
   }
+
+  @include tablet-landscape-actions;
 }
 
 .create-order__actions-inner {
@@ -961,6 +967,14 @@ async function handleNext(): Promise<void> {
   .create-order__btn-back,
   .create-order__btn-next {
     min-height: 44px;
+  }
+}
+
+@include tablet-landscape {
+  .create-order__btn-back,
+  .create-order__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
   }
 }
 </style>

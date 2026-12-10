@@ -81,7 +81,10 @@
 
         <div
           class="photo-upload-page__book-column"
-          :class="{ 'photo-upload-page__book-column--spread-view': isSpreadView }"
+          :class="{
+            'photo-upload-page__book-column--spread-view': isSpreadView,
+            'photo-upload-page__book-column--page-mode': isTablet && !isSpreadView,
+          }"
           aria-label="Развороты журнала"
         >
           <QuestionnaireBook
@@ -96,8 +99,8 @@
             :pending-element-ids="EMPTY_ELEMENT_IDS"
             drop-enabled
             show-structure-controls
-            :show-view-toggle="false"
-            :hide-nav="isMobileViewport"
+            :show-view-toggle="isTablet"
+            :hide-nav="isMobileViewport || isTablet"
             :fit-height="isMobileViewport || isTablet"
             :zoom-enabled="true"
             crop-enabled
@@ -149,25 +152,6 @@
           </button>
         </div>
 
-        <!-- Mobile-only — replaces the book's own built-in nav row (hidden via hide-nav above). -->
-        <div v-if="!bookHintDismissed" class="photo-upload-page__book-hint">
-          <span class="photo-upload-page__book-hint-icon" aria-hidden="true">
-            <v-icon size="18">mdi-gesture-swipe-horizontal</v-icon>
-          </span>
-          <p class="photo-upload-page__book-hint-text">
-            Перетащите фото из галереи на страницу журнала. Вы также можете листать журнал и
-            выбрать другую страницу.
-          </p>
-          <button
-            type="button"
-            class="photo-upload-page__book-hint-close"
-            aria-label="Закрыть подсказку"
-            @click="bookHintDismissed = true"
-          >
-            <v-icon size="14">mdi-close</v-icon>
-          </button>
-        </div>
-
         <main class="photo-upload-page__main">
           <div class="photo-upload-page__main-scroll">
           <div class="photo-upload-page__container">
@@ -178,6 +162,25 @@
                 {{ photoUploadIntro(photosToUpload) }}
               </p>
             </header>
+
+            <!-- Under the book on a phone and in portrait; in the upload column on landscape. -->
+            <div v-if="!bookHintDismissed" class="photo-upload-page__book-hint">
+              <span class="photo-upload-page__book-hint-icon" aria-hidden="true">
+                <v-icon size="18">mdi-gesture-swipe-horizontal</v-icon>
+              </span>
+              <p class="photo-upload-page__book-hint-text">
+                Перетащите фото из галереи на страницу журнала. Вы также можете листать журнал и
+                выбрать другую страницу.
+              </p>
+              <button
+                type="button"
+                class="photo-upload-page__book-hint-close"
+                aria-label="Закрыть подсказку"
+                @click="bookHintDismissed = true"
+              >
+                <v-icon size="14">mdi-close</v-icon>
+              </button>
+            </div>
 
             <div
               class="photo-upload-page__dropzone"
@@ -209,7 +212,6 @@
               </p>
             </div>
 
-            <PhotoUploadFormatsHint />
             <button type="button" class="photo-upload-page__phone" @click="openPhoneUpload">
               <v-icon size="18">mdi-qrcode</v-icon>
               С телефона
@@ -231,7 +233,7 @@
               <span class="photo-upload-page__grid-title text-body-sm text-secondary">Загруженные фото</span>
             </div>
 
-            <div v-if="photos.length > 0 || isMobileViewport" class="photo-upload-page__grid">
+            <div v-if="photos.length > 0 || isMobileViewport || isTablet" class="photo-upload-page__grid">
               <button
                 type="button"
                 class="photo-upload-page__add-tile"
@@ -286,6 +288,8 @@
                 </div>
               </div>
             </div>
+
+            <PhotoUploadFormatsHint />
 
           </div>
           </div>
@@ -548,7 +552,7 @@ const bookRef = ref<InstanceType<typeof QuestionnaireBook> | null>(null)
 // Mirrors QuestionnaireBook's own mobile view-format toggle — see .photo-upload-page__book-column
 // --spread-view below, which shrinks the column back down when there's no page-mode enlargement
 // left to use its extra height for.
-const isSpreadView = ref(false)
+const isSpreadView = ref(true)
 // Lets the visitor close .photo-upload-page__book-hint once they've read it — just for this visit
 // (resets on reload), not persisted, since it's a one-line instructional hint, not a setting.
 const bookHintDismissed = ref(false)
@@ -1002,6 +1006,8 @@ onBeforeUnmount(() => {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .photo-upload-page__topbar-inner {
@@ -1042,6 +1048,7 @@ onBeforeUnmount(() => {
   }
 
   @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .photo-upload-page__stepper-item {
@@ -1064,6 +1071,7 @@ onBeforeUnmount(() => {
     background: $border-default;
 
     @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -1122,6 +1130,7 @@ onBeforeUnmount(() => {
   }
 
   @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .photo-upload-page__stepper-label {
@@ -1140,6 +1149,7 @@ onBeforeUnmount(() => {
   }
 
   @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 .photo-upload-page__brand {
@@ -1363,6 +1373,21 @@ onBeforeUnmount(() => {
     border-radius: $radius-md;
     background: $bg-tertiary;
   }
+
+  @include tablet-only {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: $spacing-2;
+    margin-top: $spacing-3;
+    margin-bottom: $spacing-3;
+    // The close control is in the row, so the bar grows around it instead of
+    // letting a 44px absolute button hang onto the photos.
+    padding: $spacing-2;
+    border-radius: $radius-md;
+    background: $bg-tertiary;
+  }
 }
 
 .photo-upload-page__book-hint-icon {
@@ -1407,35 +1432,49 @@ onBeforeUnmount(() => {
     background: $bg-elevated;
     color: $text-secondary;
   }
+
+  @include tablet-only {
+    position: static;
+    align-self: center;
+    flex-shrink: 0;
+  }
 }
 
 // ── Mobile-only round prev/next arrows over the book, same as the reference design — desktop
 // keeps QuestionnaireBook's own built-in arrows (only hidden on mobile via hide-nav). ───────────
+@mixin photo-book-edge-arrow {
+  display: flex;
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 50%;
+  background: $bg-elevated;
+  color: $text-primary;
+  box-shadow: 0 2px 8px rgba($black, 0.16);
+  cursor: pointer;
+  transition: opacity 150ms ease;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
 .photo-upload-page__book-arrow {
   display: none;
 
   @include mobile-only {
-    display: flex;
-    position: absolute;
-    top: 50%;
-    z-index: 2;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    transform: translateY(-50%);
-    border: none;
-    border-radius: 50%;
-    background: $bg-elevated;
-    color: $text-primary;
-    box-shadow: 0 2px 8px rgba($black, 0.16);
-    cursor: pointer;
-    transition: opacity 150ms ease;
+    @include photo-book-edge-arrow;
+  }
 
-    &:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
+  @include tablet-only {
+    @include photo-book-edge-arrow;
   }
 }
 
@@ -1445,10 +1484,18 @@ onBeforeUnmount(() => {
     // it, so it reads as attached to the page edge itself instead of floating inside the card.
     left: -6px;
   }
+
+  @include tablet-only {
+    left: -6px;
+  }
 }
 
 .photo-upload-page__book-arrow--next {
   @include mobile-only {
+    right: -6px;
+  }
+
+  @include tablet-only {
     right: -6px;
   }
 }
@@ -1558,6 +1605,12 @@ onBeforeUnmount(() => {
   }
 
   @include tablet-step-description;
+
+  // The 480px cap stopped the sentence short of the tablet row and left an empty
+  // band beside it. Let the line use the content width.
+  @include tablet-only {
+    max-width: none;
+  }
 }
 
 // ── Dropzone ───────────────────────────────────────────────────────────────────────────────
@@ -1880,6 +1933,8 @@ onBeforeUnmount(() => {
   @include mobile-only {
     padding-block: $spacing-2;
   }
+
+  @include tablet-landscape-actions;
 }
 
 .photo-upload-page__actions-inner {
@@ -1950,6 +2005,8 @@ onBeforeUnmount(() => {
 }
 
 @include tablet-portrait {
+  // Column stack, like the phone: title, a large book, then a compact gallery.
+  // Landscape keeps the side-by-side row (journal left, upload right).
   .photo-upload-page__body-inner {
     flex-direction: column;
     height: 100%;
@@ -1957,10 +2014,18 @@ onBeforeUnmount(() => {
     overflow: hidden;
   }
 
+  .photo-upload-page__intro-mobile {
+    display: block;
+    flex-shrink: 0;
+    padding-top: $spacing-2;
+  }
+
+  .photo-upload-page__intro {
+    display: none;
+  }
+
   .photo-upload-page__book-column {
     flex: 0 0 auto;
-    // Tall enough that a full spread (and a cover in spread mode) is sized from a real
-    // container height, not a collapsed cqh that shrinks the page into a corner thumbnail.
     height: min(52dvh, 520px);
     min-height: 380px;
     width: 100%;
@@ -1985,27 +2050,66 @@ onBeforeUnmount(() => {
     }
   }
 
+  // Page mode needs the extra height the phone card uses so one page fills the frame
+  // and only a sliver of the other half remains.
+  .photo-upload-page__book-column--page-mode {
+    height: min(68dvh, 640px);
+    min-height: 460px;
+  }
+
   .photo-upload-page__main::after {
     display: none;
   }
 
   .photo-upload-page__main-scroll {
-    padding-block: $spacing-4 $spacing-6;
+    padding-block: $spacing-3 $spacing-4;
     padding-inline: $spacing-4;
   }
 
   .photo-upload-page__container {
     max-width: none;
   }
-}
 
-@include tablet-landscape {
-  .photo-upload-page__book-column {
-    flex-basis: 48%;
+  .photo-upload-page__dropzone {
+    display: none;
+  }
+
+  .photo-upload-page__add-tile {
+    display: flex;
+    flex: 0 0 72px;
+    width: 72px;
+    height: 72px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 2px;
+    appearance: none;
+    border: 1.5px dashed $accent;
+    background: $white;
+    color: $accent-deep;
+    cursor: pointer;
   }
 
   .photo-upload-page__grid {
-    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    display: flex;
+    align-items: flex-start;
+    gap: $spacing-2;
+  }
+
+  .photo-upload-page__thumbs-scroll {
+    display: flex;
+    gap: $spacing-2;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .photo-upload-page__thumb {
+    flex: 0 0 72px;
+    width: 72px;
+    height: 72px;
+    touch-action: none;
   }
 }
 
@@ -2038,6 +2142,61 @@ onBeforeUnmount(() => {
     bottom: 0;
     z-index: 10;
     padding-bottom: calc(#{$spacing-2} + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@include tablet-landscape {
+  // Journal on the left, upload on the right. The drag hint lives in the upload column.
+  .photo-upload-page__body-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 54%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .photo-upload-page__intro-mobile {
+    display: none;
+  }
+
+  .photo-upload-page__book-column {
+    grid-column: 1;
+    grid-row: 1;
+    flex: none;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    padding: $spacing-4;
+    border-right: 1px solid $border-light;
+    border-bottom: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+
+    :deep(.questionnaire-book) {
+      flex: 1 1 auto;
+      align-self: stretch;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+    }
+  }
+
+  .photo-upload-page__main {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .photo-upload-page__btn-back,
+  .photo-upload-page__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
   }
 }
 
