@@ -2069,7 +2069,11 @@ onBeforeUnmount(() => {
   .photo-upload-page__container {
     max-width: none;
   }
+}
 
+// Photo picking is the same compact row in both tablet orientations: a dashed
+// add tile and a horizontal strip. The wide dropzone stays on desktop.
+@include tablet-only {
   .photo-upload-page__dropzone {
     display: none;
   }
@@ -2191,6 +2195,10 @@ onBeforeUnmount(() => {
     grid-row: 1;
     min-width: 0;
     min-height: 0;
+  }
+
+  .photo-upload-page__container {
+    max-width: none;
   }
 
   .photo-upload-page__btn-back,
