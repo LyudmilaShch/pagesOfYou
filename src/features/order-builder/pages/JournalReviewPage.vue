@@ -694,7 +694,7 @@ async function finish(): Promise<void> {
     }
 
     // Checkout is a real backend order's page (`requiresAuth`) — a guest's local draft has to
-    // become one first, same as JournalPageEditorPage.vue's own "Оформить заказ" flow.
+    // become one first.
     if (store.isLocalDraft) {
       const authenticated = await requireAuth()
       if (!authenticated) {

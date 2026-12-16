@@ -1195,7 +1195,6 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   pointer-events: auto;
 }
 
-// Same reasoning/pattern as JournalStructurePanel.vue's own drag/template-switch buttons. Plain
 // `:hover` for an ordinary (fully on-page) leaf, `--hovered` (JS-tracked, see
 // `handleElementMouseMove`) only for a full-bleed one — see `isOversizedLeaf`'s own comment for why
 // this splits in two instead of just always using one or the other.
