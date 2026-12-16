@@ -782,6 +782,10 @@ onBeforeUnmount(() => {
   @include mobile-only {
     background-color: $bg-primary;
   }
+
+  @include tablet-only {
+    background-color: $bg-primary;
+  }
 }
 
 .journal-review-page__topbar {
@@ -797,6 +801,8 @@ onBeforeUnmount(() => {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .journal-review-page__topbar-inner {
@@ -863,6 +869,7 @@ onBeforeUnmount(() => {
   }
 
   @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .journal-review-page__stepper-item {
@@ -883,6 +890,7 @@ onBeforeUnmount(() => {
     background: $border-default;
 
     @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -941,6 +949,7 @@ onBeforeUnmount(() => {
   }
 
   @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .journal-review-page__stepper-label {
@@ -959,6 +968,7 @@ onBeforeUnmount(() => {
   }
 
   @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 .journal-review-page__main {
@@ -1054,6 +1064,8 @@ onBeforeUnmount(() => {
   border-top: 1px solid $border-light;
   padding-block: $spacing-4;
 
+  @include tablet-landscape-actions;
+
   @include mobile-only {
     background: $bg-primary;
   }
@@ -1125,9 +1137,38 @@ onBeforeUnmount(() => {
   }
 }
 
-@include tablet-portrait {
+@include tablet-only {
   .journal-review-page__container {
     max-width: none;
+    flex-direction: row;
+    align-items: stretch;
+    gap: $spacing-8;
+  }
+
+  .journal-review-page__intro {
+    order: 2;
+    flex: 0 1 280px;
+    margin: 0;
+    text-align: left;
+    align-self: center;
+  }
+
+  .journal-review-page__book-wrap {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .journal-review-page__subtitle {
+    margin-inline: 0;
+  }
+}
+
+@include tablet-landscape {
+  .journal-review-page__btn-back,
+  .journal-review-page__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
   }
 }
 

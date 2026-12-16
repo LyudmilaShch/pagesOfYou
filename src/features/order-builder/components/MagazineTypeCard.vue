@@ -178,6 +178,21 @@ function formatPrice(value: number): string {
     overflow: hidden;
     background-color: $bg-tertiary;
     border-radius: $radius-md $radius-md 0 0;
+
+    // Landscape tablets: a full-width 3:4 cover is taller than the space above the
+    // sticky bar, so the price sits under «Назад / Продолжить». The photo is
+    // position:absolute, so height:auto collapses the box to nothing — give it a
+    // definite height and the matching 3:4 width, centered in the full-width card.
+    @include tablet-landscape {
+      align-self: center;
+      flex-shrink: 0;
+      // Definite size: the image is out of flow, so an auto height collapses to 0
+      // even with max-height. 3/4 of this height keeps the portrait ratio.
+      height: clamp(180px, calc(100dvh - 450px), 340px);
+      width: min(100%, calc(clamp(180px, 100dvh - 450px, 340px) * 3 / 4));
+      margin-inline: auto;
+      aspect-ratio: 3 / 4;
+    }
   }
 
   &__image {
