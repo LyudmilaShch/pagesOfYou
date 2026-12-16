@@ -52,6 +52,10 @@ export class YandexStorageProvider implements IStorageProvider {
       endpoint: this.endpoint,
       forcePathStyle: true,
       credentials: { accessKeyId: accessKeyId ?? '', secretAccessKey: secretAccessKey ?? '' },
+      // SDK 3.729+ adds a CRC32 checksum to every PutObject. Yandex Object Storage
+      // does not accept those headers and answers 403 with "Access Denied".
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     });
   }
 
