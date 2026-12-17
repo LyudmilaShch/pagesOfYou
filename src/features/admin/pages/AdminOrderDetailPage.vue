@@ -37,10 +37,9 @@
       </div>
 
       <template v-else>
-        <p class="od-page__retention">{{ ADMIN_RETENTION_NOTE }}</p>
         <p v-if="archived" class="od-page__archived">{{ ARCHIVED_ORDER_NOTE }}</p>
         <p v-else-if="order.availableUntil" class="od-page__until">
-          Файлы до {{ formatDay(order.availableUntil) }}
+          Файлы хранятся до {{ formatDay(order.availableUntil) }}
         </p>
 
         <div class="od-page__grid">
@@ -150,7 +149,7 @@ import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
 import { tocEntriesForPage } from '@/features/order-builder/utils/journal-structure.util'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
-import { ADMIN_RETENTION_NOTE, ARCHIVED_ORDER_NOTE } from '@/features/order-builder/constants/retention-copy'
+import { ARCHIVED_ORDER_NOTE } from '@/features/order-builder/constants/retention-copy'
 
 const route = useRoute()
 const store = useAdminOrdersStore()
@@ -333,7 +332,6 @@ function formatPrice(value: string | null): string {
   margin: 0;
 }
 
-.od-page__retention,
 .od-page__archived {
   margin: 0;
   max-width: 640px;

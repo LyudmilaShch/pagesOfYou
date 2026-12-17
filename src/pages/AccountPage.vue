@@ -79,7 +79,7 @@
               <h2 class="account-section__title">Мои журналы</h2>
               <span v-if="drafts.length" class="account-section__count">{{ drafts.length }}</span>
             </div>
-            <p class="account-section__note">{{ DRAFT_RETENTION_NOTE }}</p>
+            <p v-if="drafts.length" class="account-section__note">{{ DRAFT_RETENTION_NOTE }}</p>
 
             <div v-if="drafts.length" class="account-page__grid">
               <article v-for="order in drafts" :key="order.id" class="journal-card">
@@ -94,7 +94,9 @@
                 <div class="journal-card__body">
                   <h3 class="journal-card__name">{{ order.magazineType.name }}</h3>
                   <p class="journal-card__meta">Изменено {{ formatDate(order.updatedAt) }}</p>
-                  <p v-if="order.availableUntil" class="journal-card__until">до {{ formatDay(order.availableUntil) }}</p>
+                  <p v-if="order.availableUntil" class="journal-card__until">
+                    Черновик хранится до {{ formatDay(order.availableUntil) }}
+                  </p>
                   <div class="journal-card__actions">
                     <v-btn
                       color="primary"
@@ -133,7 +135,9 @@
               <h2 class="account-section__title">Мои заказы</h2>
               <span v-if="placedOrders.length" class="account-section__count">{{ placedOrders.length }}</span>
             </div>
-            <p class="account-section__note">{{ PLACED_RETENTION_NOTE }}</p>
+            <p v-if="placedOrders.some(order => !order.archivedAt)" class="account-section__note">
+              {{ PLACED_RETENTION_NOTE }}
+            </p>
 
             <div v-if="placedOrders.length" class="account-page__grid">
               <article v-for="order in placedOrders" :key="order.id" class="order-card">
@@ -166,7 +170,7 @@
                   </p>
                   <p v-if="order.archivedAt" class="order-card__archived">{{ ARCHIVED_ORDER_NOTE }}</p>
                   <p v-else-if="order.availableUntil" class="order-card__until">
-                    файлы до {{ formatDay(order.availableUntil) }}
+                    Файлы хранятся до {{ formatDay(order.availableUntil) }}
                   </p>
                   <p class="order-card__price">{{ formatPrice(order.totalPrice) }}</p>
                 </div>
