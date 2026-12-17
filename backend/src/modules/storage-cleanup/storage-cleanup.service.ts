@@ -8,7 +8,6 @@ import {
   CLEANUP_FILE_BATCH,
   CLEANUP_ORDER_BATCH,
   DRAFT_RETENTION_MS,
-  MAX_CLEANUP_BATCHES,
   PLACED_ORDER_RETENTION_MS,
   TRASH_RETENTION_MS,
 } from './retention.constants';
@@ -37,6 +36,7 @@ const ORDER_CLEANUP_INCLUDE = {
 } satisfies Prisma.OrderInclude;
 
 type CleanupOrder = Prisma.OrderGetPayload<{ include: typeof ORDER_CLEANUP_INCLUDE }>;
+type CleanupAction = 'expired' | 'deleted' | 'archive' | 'unused';
 type StoredPhoto = CleanupOrder['photos'][number];
 
 @Injectable()
@@ -61,12 +61,9 @@ export class StorageCleanupService {
     };
   }
 
-  /**
-   * One idempotent pass. A single S3 failure is recorded and the row is left for the next pass;
-   * the rest of the batch still runs.
-   */
   async run(now = new Date()): Promise<CleanupReport> {
     const report = this.emptyReport();
+    await this.drainQueue(report);
     await this.purgeSoftDeletedFiles(now, report);
     await this.purgeExpiredGuestPhotos(now, report);
     await this.purgeUserDeletedOrders(now, report);
@@ -79,15 +76,8 @@ export class StorageCleanupService {
   /** Called right after submit so the recycle bin does not wait for the nightly pass. */
   async cleanupPlacedOrder(orderId: string, now = new Date()): Promise<void> {
     try {
-      const order = await this.prisma.order.findFirst({
-        where: { id: orderId, deletedAt: null, archivedAt: null },
-        include: ORDER_CLEANUP_INCLUDE,
-      });
-      if (!order) {
-        return;
-      }
       const report = this.emptyReport();
-      await this.cleanupOne(order, now, report);
+      await this.processOrder(orderId, { deletedAt: null, archivedAt: null }, 'unused', now, report);
       if (report.errors.length > 0) {
         this.logger.warn(`Cleanup of order ${orderId} left ${report.errors.length} error(s) for the next pass`);
       }
@@ -135,52 +125,52 @@ export class StorageCleanupService {
 
   async purgeExpiredGuestPhotos(now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
     const cutoff = guestGalleryCutoff(now);
-    await this.walkFiles(
-      {
-        guestId: { not: null },
-        orderId: null,
-        deletedAt: null,
-        OR: [{ guestTouchedAt: { lt: cutoff } }, { guestTouchedAt: null, createdAt: { lt: cutoff } }],
-      },
-      report,
-      async (file) => {
-        const result = await this.forgetUploadedFile(file);
-        if (result === 'removed') {
-          report.guestPhotosRemoved += 1;
-          return;
-        }
-        report.errors.push({ scope: 'guest-photo', id: file.id, message: 'storage delete failed' });
-      },
-    );
-    return report;
-  }
-
-  async purgeUserDeletedOrders(_now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
-    await this.walkOrdersWithPhotos({ deletedAt: { not: null } }, async (order) => {
-      const ok = await this.destroyOrder(order.id, order.photos, report, 'user-deleted-order');
-      if (ok) {
-        report.userDeletedOrdersRemoved += 1;
+    const expired: Prisma.UploadedFileWhereInput = {
+      guestId: { not: null },
+      orderId: null,
+      deletedAt: null,
+      OR: [{ guestTouchedAt: { lt: cutoff } }, { guestTouchedAt: null, createdAt: { lt: cutoff } }],
+    };
+    await this.walkFiles(expired, report, async (file) => {
+      // Claim and touch also require deletedAt = null, so only one writer wins.
+      const deletedAt = new Date();
+      const claim = await this.prisma.uploadedFile.updateMany({
+        where: { ...expired, id: file.id },
+        data: { deletedAt },
+      });
+      if (!claim.count) return;
+      const result = await this.forgetUploadedFile({ ...file, deletedAt });
+      if (result === 'removed') {
+        report.guestPhotosRemoved += 1;
+        return;
       }
+      report.errors.push({ scope: 'guest-photo', id: file.id, message: 'storage delete failed' });
     });
     return report;
   }
 
+  async purgeUserDeletedOrders(now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
+    await this.walkOrders(
+      { deletedAt: { not: null }, status: OrderStatus.DRAFT, payments: { none: {} } },
+      'deleted',
+      now,
+      report,
+    );
+    return report;
+  }
+
   async purgeExpiredDrafts(now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
-    const cutoff = new Date(now.getTime() - DRAFT_RETENTION_MS);
-    await this.walkOrdersWithPhotos(
+    await this.walkOrders(
       {
         status: OrderStatus.DRAFT,
         deletedAt: null,
         archivedAt: null,
-        updatedAt: { lt: cutoff },
+        updatedAt: { lt: new Date(now.getTime() - DRAFT_RETENTION_MS) },
         payments: { none: {} },
       },
-      async (order) => {
-        const ok = await this.destroyOrder(order.id, order.photos, report, 'expired-draft');
-        if (ok) {
-          report.expiredDraftsRemoved += 1;
-        }
-      },
+      'expired',
+      now,
+      report,
     );
     return report;
   }
@@ -203,11 +193,9 @@ export class StorageCleanupService {
           },
         ],
       },
+      'unused',
+      now,
       report,
-      async (order) => {
-        await this.cleanupOne(order, now, report);
-        return true;
-      },
     );
     return report;
   }
@@ -228,20 +216,24 @@ export class StorageCleanupService {
           },
         ],
       },
+      'archive',
+      now,
       report,
-      async (order) => this.archiveOne(order, now, report),
     );
     return report;
   }
 
-  private async cleanupOne(order: CleanupOrder, now: Date, report: CleanupReport): Promise<void> {
+  private async cleanupOne(tx: Prisma.TransactionClient, order: CleanupOrder, now: Date) {
     const retention = this.retentionOf(order);
     const placed = isPlacedForRetention(retention);
     const trash = trashPagesToRemove(order.journalPages, placed, now);
     const trashIds = new Set(trash.map((page) => page.id));
     const keptPages = order.journalPages.filter((page) => !trashIds.has(page.id));
     const activePhotos = order.photos.filter((photo) => !photo.deletedAt);
-    const fieldFileIds = await this.fieldFileIds(activePhotos.map((photo) => photo.id));
+    const fieldFileIds = await this.fieldFileIds(
+      tx,
+      activePhotos.map((photo) => photo.id),
+    );
     const used = usedPhotoIds({
       pages: keptPages,
       answers: order.questionAnswers,
@@ -256,100 +248,108 @@ export class StorageCleanupService {
       return trashUsed.has(photo.id) && !used.has(photo.id);
     });
 
-    let photosFailed = false;
-    for (const photo of victims) {
-      try {
-        const result = await this.forgetUploadedFile(photo);
-        if (result === 'removed') {
-          report.unusedPhotosRemoved += 1;
-        } else {
-          photosFailed = true;
-          report.errors.push({ scope: 'unused-photo', id: photo.id, message: 'storage delete failed' });
-        }
-      } catch (error) {
-        photosFailed = true;
-        report.errors.push({ scope: 'unused-photo', id: photo.id, message: errorMessage(error) });
-      }
+    if (trash.length) {
+      await tx.journalPage.deleteMany({ where: { id: { in: trash.map((page) => page.id) } } });
     }
-
-    // A draft keeps the trashed page when its photo could not be deleted, so the next pass still
-    // sees that reference. A placed order drops the bin anyway: leftover files are unused and retried.
-    if (trash.length > 0 && (placed || !photosFailed)) {
-      await this.prisma.journalPage.deleteMany({ where: { id: { in: trash.map((page) => page.id) } } });
-      report.trashPagesRemoved += trash.length;
-    }
+    return { victims, trashCount: trash.length };
   }
 
-  private async archiveOne(order: CleanupOrder, now: Date, report: CleanupReport): Promise<boolean> {
-    const coverIds = coverPhotoIds(order.journalPages, order.photos);
-    const removable = order.photos.filter((photo) => !coverIds.has(photo.id));
-
-    // Objects first. Pages stay until every non-cover file is actually gone, so a storage
-    // failure leaves the journal intact for the next pass.
-    for (const photo of removable) {
-      try {
-        await this.deleteObjects(photo);
-      } catch (error) {
-        report.errors.push({ scope: 'archive-file', id: photo.id, message: errorMessage(error) });
-        return false;
-      }
-    }
-
-    try {
-      await this.deletePdfArtifact(order.pdfUrl);
-    } catch (error) {
-      report.errors.push({ scope: 'archive-pdf', id: order.id, message: errorMessage(error) });
-      return false;
-    }
-
-    for (const photo of removable) {
-      await this.prisma.fieldValueFile.deleteMany({ where: { uploadedFileId: photo.id } });
-      await this.deleteUploadedRow(photo.id);
-    }
-    await this.prisma.journalPage.deleteMany({
-      where: { orderId: order.id, slotType: { not: PageType.COVER } },
-    });
-    await this.prisma.questionAnswer.deleteMany({ where: { orderId: order.id } });
-    await this.prisma.orderSpread.deleteMany({ where: { orderId: order.id } });
-    await this.prisma.phoneUploadSession.deleteMany({ where: { orderId: order.id } });
-
-    await this.prisma.order.update({
-      where: { id: order.id },
-      data: { archivedAt: now, pdfUrl: null, pdfGeneratedAt: null, pdfJobId: null },
-    });
-    report.ordersArchived += 1;
-    return true;
-  }
-
-  private async destroyOrder(
-    orderId: string,
-    photos: StoredPhoto[],
+  // The parent lock also blocks new payment/file foreign keys. Read eligibility again
+  // after acquiring it, in a fresh READ COMMITTED statement. No S3 calls under lock.
+  private async processOrder(
+    id: string,
+    where: Prisma.OrderWhereInput,
+    action: CleanupAction,
+    now: Date,
     report: CleanupReport,
-    scope: string,
-  ): Promise<boolean> {
-    for (const photo of photos) {
-      try {
-        await this.deleteObjects(photo);
-      } catch (error) {
-        report.errors.push({ scope, id: photo.id, message: errorMessage(error) });
-        return false;
-      }
-    }
+  ): Promise<void> {
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id} FOR UPDATE`;
+        const order = await tx.order.findFirst({ where: { ...where, id }, include: ORDER_CLEANUP_INCLUDE });
+        if (!order) return null;
 
+        let victims = order.photos;
+        let trashCount = 0;
+        if (action === 'unused') {
+          ({ victims, trashCount } = await this.cleanupOne(tx, order, now));
+        } else if (action === 'archive') {
+          const covers = coverPhotoIds(order.journalPages, order.photos);
+          victims = order.photos.filter((file) => !covers.has(file.id));
+        }
+
+        const keys = new Set<string>();
+        for (const file of victims) {
+          keys.add(file.storageKey);
+          if (file.previewKey) keys.add(file.previewKey);
+        }
+        if (action !== 'unused') {
+          const pdf = this.storage.objectKeyFromUrl(order.pdfUrl);
+          if (pdf) keys.add(pdf);
+        }
+        if (keys.size) {
+          await tx.pendingStorageDelete.createMany({
+            data: Array.from(keys, (key) => ({ key })),
+            skipDuplicates: true,
+          });
+        }
+        if (victims.length) {
+          const ids = victims.map((file) => file.id);
+          await tx.fieldValueFile.deleteMany({ where: { uploadedFileId: { in: ids } } });
+          await tx.uploadedFile.deleteMany({ where: { orderId: id, id: { in: ids } } });
+        }
+        if (action !== 'unused') {
+          const byOrder = { where: { orderId: id } };
+          await tx.phoneUploadSession.deleteMany(byOrder);
+          await tx.orderSpread.deleteMany(byOrder);
+          if (action === 'archive') {
+            await tx.journalPage.deleteMany({ where: { orderId: id, slotType: { not: PageType.COVER } } });
+            await tx.questionAnswer.deleteMany(byOrder);
+            await tx.order.update({
+              where: { id },
+              data: { archivedAt: now, pdfUrl: null, pdfGeneratedAt: null, pdfJobId: null },
+            });
+          } else {
+            await tx.orderEvent.deleteMany(byOrder);
+            await tx.order.delete({ where: { id } });
+          }
+        }
+        return { keys, trashCount, photoCount: victims.length };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+
+    if (!result) return;
+    if (action === 'archive') report.ordersArchived++;
+    if (action === 'deleted') report.userDeletedOrdersRemoved++;
+    if (action === 'expired') report.expiredDraftsRemoved++;
+    if (action === 'unused') {
+      report.trashPagesRemoved += result.trashCount;
+      report.unusedPhotosRemoved += result.photoCount;
+    }
+    for (const key of result.keys) await this.finishDelete(key, report);
+  }
+
+  private async finishDelete(key: string, report: CleanupReport): Promise<void> {
     try {
-      await this.prisma.$transaction([
-        this.prisma.phoneUploadSession.deleteMany({ where: { orderId } }),
-        this.prisma.orderEvent.deleteMany({ where: { orderId } }),
-        this.prisma.payment.deleteMany({ where: { orderId } }),
-        this.prisma.orderSpread.deleteMany({ where: { orderId } }),
-        this.prisma.fieldValueFile.deleteMany({ where: { uploadedFile: { orderId } } }),
-        this.prisma.uploadedFile.deleteMany({ where: { orderId } }),
-        this.prisma.order.delete({ where: { id: orderId } }),
-      ]);
-      return true;
+      await this.deleteKey(key);
+      await this.prisma.pendingStorageDelete.deleteMany({ where: { key } });
     } catch (error) {
-      report.errors.push({ scope, id: orderId, message: errorMessage(error) });
-      return false;
+      report.errors.push({ scope: 'pending-storage-delete', id: key, message: errorMessage(error) });
+    }
+  }
+
+  private async drainQueue(report: CleanupReport): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const rows: { key: string }[] = await this.prisma.pendingStorageDelete.findMany({
+        where: after ? { key: { gt: after } } : {},
+        orderBy: { key: 'asc' },
+        take: CLEANUP_FILE_BATCH,
+      });
+      for (const row of rows) await this.finishDelete(row.key, report);
+      if (rows.length < CLEANUP_FILE_BATCH) return;
+      after = rows[rows.length - 1].key;
     }
   }
 
@@ -393,11 +393,11 @@ export class StorageCleanupService {
     }
   }
 
-  private async fieldFileIds(photoIds: string[]): Promise<string[]> {
+  private async fieldFileIds(tx: Prisma.TransactionClient, photoIds: string[]): Promise<string[]> {
     if (photoIds.length === 0) {
       return [];
     }
-    const links = await this.prisma.fieldValueFile.findMany({
+    const links = await tx.fieldValueFile.findMany({
       where: { uploadedFileId: { in: photoIds } },
       select: { uploadedFileId: true },
     });
@@ -419,13 +419,6 @@ export class StorageCleanupService {
         return;
       }
       throw error;
-    }
-  }
-
-  private async deletePdfArtifact(pdfUrl: string | null): Promise<void> {
-    const key = this.storage.objectKeyFromUrl(pdfUrl);
-    if (key) {
-      await this.deleteKey(key);
     }
   }
 
@@ -457,12 +450,11 @@ export class StorageCleanupService {
     handle: (file: StoredPhoto) => Promise<void>,
   ): Promise<void> {
     let cursor: string | undefined;
-    for (let batch = 0; batch < MAX_CLEANUP_BATCHES; batch += 1) {
+    for (;;) {
       const files = await this.prisma.uploadedFile.findMany({
-        where,
+        where: cursor ? { ...where, id: { gt: cursor } } : where,
         orderBy: { id: 'asc' },
         take: CLEANUP_FILE_BATCH,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
       if (files.length === 0) {
         return;
@@ -479,67 +471,32 @@ export class StorageCleanupService {
         return;
       }
     }
-    this.logger.warn('File walk stopped at the batch cap; the next run continues from the start');
   }
 
-  private async walkOrdersWithPhotos(
-    where: Prisma.OrderWhereInput,
-    handle: (order: { id: string; photos: StoredPhoto[] }) => Promise<void>,
-  ): Promise<void> {
-    let cursor: string | undefined;
-    for (let batch = 0; batch < MAX_CLEANUP_BATCHES; batch += 1) {
-      const orders = await this.prisma.order.findMany({
-        where,
-        include: { photos: true },
-        orderBy: { id: 'asc' },
-        take: CLEANUP_ORDER_BATCH,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      });
-      if (orders.length === 0) {
-        return;
-      }
-      for (const order of orders) {
-        await handle(order);
-      }
-      cursor = orders[orders.length - 1]?.id;
-      if (orders.length < CLEANUP_ORDER_BATCH) {
-        return;
-      }
-    }
-    this.logger.warn('Order destroy walk stopped at the batch cap; the next run continues from the start');
-  }
-
-  /** Walks a filtered set once per run (cursor), so a no-op order does not block the ones after it. */
   private async walkOrders(
     where: Prisma.OrderWhereInput,
+    action: CleanupAction,
+    now: Date,
     report: CleanupReport,
-    handle: (order: CleanupOrder) => Promise<boolean>,
   ): Promise<void> {
-    let cursor: string | undefined;
-    for (let batch = 0; batch < MAX_CLEANUP_BATCHES; batch += 1) {
-      const orders = await this.prisma.order.findMany({
-        where,
-        include: ORDER_CLEANUP_INCLUDE,
+    let after: string | undefined;
+    for (;;) {
+      const orders: { id: string }[] = await this.prisma.order.findMany({
+        where: after ? { ...where, id: { gt: after } } : where,
+        select: { id: true },
         orderBy: { id: 'asc' },
         take: CLEANUP_ORDER_BATCH,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
-      if (orders.length === 0) {
-        return;
-      }
-      for (const order of orders) {
+      for (const { id } of orders) {
         try {
-          await handle(order);
+          await this.processOrder(id, where, action, now, report);
         } catch (error) {
-          report.errors.push({ scope: 'order', id: order.id, message: errorMessage(error) });
+          report.errors.push({ scope: action, id, message: errorMessage(error) });
         }
       }
-      cursor = orders[orders.length - 1]?.id;
-      if (orders.length < CLEANUP_ORDER_BATCH) {
-        return;
-      }
+      if (orders.length < CLEANUP_ORDER_BATCH) return;
+      after = orders[orders.length - 1].id;
     }
-    this.logger.warn('Order walk stopped at the batch cap; the next run continues from the start');
   }
 }
 
@@ -566,5 +523,7 @@ function isMissingObject(error: unknown): boolean {
 }
 
 function isPrismaNotFound(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && (error as { code: unknown }).code === 'P2025';
+  return (
+    typeof error === 'object' && error !== null && 'code' in error && (error as { code: unknown }).code === 'P2025'
+  );
 }

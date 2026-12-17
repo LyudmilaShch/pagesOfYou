@@ -13,6 +13,3 @@ export const TRASH_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const CLEANUP_ORDER_BATCH = 50;
 export const CLEANUP_FILE_BATCH = 100;
-
-/** Safety cap so one run cannot loop forever if a row refuses to leave the queue. */
-export const MAX_CLEANUP_BATCHES = 40;

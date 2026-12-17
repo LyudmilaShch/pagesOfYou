@@ -1114,3 +1114,9 @@ model AiUsageCounter {
   @@index([day])
   @@map("ai_usage_counters")
 }
+
+model PendingStorageDelete {
+  key String @id
+
+  @@map("pending_storage_deletes")
+}

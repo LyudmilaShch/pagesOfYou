@@ -18,8 +18,15 @@ function photo(id: string, key: string, overrides: Record<string, unknown> = {})
 }
 
 function createPrisma() {
-  return {
+  const prisma = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    pendingStorageDelete: {
+      createMany: jest.fn(),
+      deleteMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     uploadedFile: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
       delete: jest.fn().mockResolvedValue({}),
@@ -50,11 +57,16 @@ function createPrisma() {
     orderEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     payment: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     orderSpread: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    $transaction: jest.fn(),
   };
+  prisma.$transaction.mockImplementation((fn) => fn(prisma));
+  return prisma;
 }
 
-function createService(prisma: ReturnType<typeof createPrisma>, storage: { deleteFile: jest.Mock; objectKeyFromUrl: jest.Mock }) {
+function createService(
+  prisma: ReturnType<typeof createPrisma>,
+  storage: { deleteFile: jest.Mock; objectKeyFromUrl: jest.Mock },
+) {
   return new StorageCleanupService(prisma as never, storage as never);
 }
 
@@ -83,8 +95,16 @@ describe('StorageCleanupService', () => {
 
   it('keeps going when one storage delete fails and leaves that row for the next pass', async () => {
     const prisma = createPrisma();
-    const bad = photo('bad', 'order-photos/bad.jpg', { orderId: null, guestId: 'g', createdAt: new Date(NOW.getTime() - 20 * DAY) });
-    const good = photo('good', 'order-photos/good.jpg', { orderId: null, guestId: 'g', createdAt: new Date(NOW.getTime() - 20 * DAY) });
+    const bad = photo('bad', 'order-photos/bad.jpg', {
+      orderId: null,
+      guestId: 'g',
+      createdAt: new Date(NOW.getTime() - 20 * DAY),
+    });
+    const good = photo('good', 'order-photos/good.jpg', {
+      orderId: null,
+      guestId: 'g',
+      createdAt: new Date(NOW.getTime() - 20 * DAY),
+    });
     prisma.uploadedFile.findMany.mockResolvedValueOnce([bad, good]);
     const storage = {
       deleteFile: jest.fn(async (key: string) => {
@@ -102,8 +122,8 @@ describe('StorageCleanupService', () => {
     expect(report.errors).toEqual([{ scope: 'guest-photo', id: 'bad', message: 'storage delete failed' }]);
     expect(prisma.uploadedFile.delete).toHaveBeenCalledTimes(1);
     expect(prisma.uploadedFile.delete).toHaveBeenCalledWith({ where: { id: 'good' } });
-    expect(prisma.uploadedFile.update).toHaveBeenCalledWith({
-      where: { id: 'bad' },
+    expect(prisma.uploadedFile.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: 'bad', deletedAt: null, orderId: null }),
       data: { deletedAt: expect.any(Date) },
     });
   });
@@ -130,31 +150,113 @@ describe('StorageCleanupService', () => {
       id: 'draft-deleted',
       photos: [photo('p1', 'order-photos/p1.jpg', { orderId: 'draft-deleted' })],
     };
-    prisma.order.findMany.mockResolvedValueOnce([deleted]);
+    prisma.order.findMany.mockResolvedValueOnce([{ id: deleted.id }]);
+    prisma.order.findFirst.mockResolvedValueOnce(deleted);
     const report = await service.purgeUserDeletedOrders(NOW);
 
     expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { deletedAt: { not: null } } }),
+      expect.objectContaining({ where: expect.objectContaining({ deletedAt: { not: null }, payments: { none: {} } }) }),
     );
     expect(storage.deleteFile).toHaveBeenCalledWith('order-photos/p1.jpg');
-    expect(prisma.payment.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'draft-deleted' } });
+    expect(prisma.payment.deleteMany).not.toHaveBeenCalled();
     expect(prisma.order.delete).toHaveBeenCalledWith({ where: { id: 'draft-deleted' } });
     expect(report.userDeletedOrdersRemoved).toBe(1);
   });
 
-  it('does not destroy an order when storage delete fails', async () => {
+  it('retries only failed objects after committing a deletion', async () => {
     const prisma = createPrisma();
-    prisma.order.findMany.mockResolvedValueOnce([
-      { id: 'draft-1', photos: [photo('p1', 'order-photos/p1.jpg')] },
-    ]);
-    const storage = { deleteFile: jest.fn().mockRejectedValue(new Error('s3 down')), objectKeyFromUrl: jest.fn() };
+    prisma.order.findMany.mockResolvedValueOnce([{ id: 'order-1' }]);
+    prisma.order.findFirst.mockResolvedValueOnce({
+      id: 'order-1',
+      photos: [photo('a', 'a.jpg'), photo('b', 'b.jpg')],
+    });
+    const storage = {
+      deleteFile: jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('S3')),
+      objectKeyFromUrl: jest.fn(),
+    };
     const service = createService(prisma, storage);
-
     const report = await service.purgeUserDeletedOrders(NOW);
+    expect(report.userDeletedOrdersRemoved).toBe(1);
+    expect(prisma.pendingStorageDelete.createMany).toHaveBeenCalledWith({
+      data: [{ key: 'a.jpg' }, { key: 'b.jpg' }],
+      skipDuplicates: true,
+    });
+    expect(prisma.pendingStorageDelete.deleteMany).toHaveBeenCalledTimes(1);
+    expect(prisma.pendingStorageDelete.deleteMany).toHaveBeenCalledWith({ where: { key: 'a.jpg' } });
+    prisma.pendingStorageDelete.findMany.mockResolvedValueOnce([{ key: 'b.jpg' }]);
+    await service.run(NOW);
+    expect(storage.deleteFile.mock.calls).toEqual([['a.jpg'], ['b.jpg'], ['b.jpg']]);
+    expect(prisma.pendingStorageDelete.deleteMany).toHaveBeenLastCalledWith({ where: { key: 'b.jpg' } });
+  });
 
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(report.userDeletedOrdersRemoved).toBe(0);
-    expect(report.errors[0]?.scope).toBe('user-deleted-order');
+  it('skips a guest photo claimed or touched after selection', async () => {
+    const prisma = createPrisma();
+    prisma.uploadedFile.findMany.mockResolvedValueOnce([photo('a', 'a.jpg', { orderId: null, guestId: 'g' })]);
+    prisma.uploadedFile.updateMany.mockResolvedValueOnce({ count: 0 });
+    const storage = { deleteFile: jest.fn(), objectKeyFromUrl: jest.fn() };
+    await createService(prisma, storage).purgeExpiredGuestPhotos(NOW);
+    expect(prisma.uploadedFile.updateMany.mock.calls[0][0].where).toEqual({
+      ...prisma.uploadedFile.findMany.mock.calls[0][0].where,
+      id: 'a',
+    });
+    expect(storage.deleteFile).not.toHaveBeenCalled();
+    expect(prisma.uploadedFile.delete).not.toHaveBeenCalled();
+  });
+
+  it('checks status, activity and payments again under lock before expiring a draft', async () => {
+    const prisma = createPrisma();
+    prisma.order.findMany.mockResolvedValueOnce([{ id: 'changed' }]);
+    prisma.order.findFirst.mockResolvedValueOnce(null);
+    const storage = { deleteFile: jest.fn(), objectKeyFromUrl: jest.fn() };
+    const report = await createService(prisma, storage).purgeExpiredDrafts(NOW);
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.order.findFirst.mock.invocationCallOrder[0],
+    );
+    expect(prisma.order.findFirst.mock.calls[0][0].where).toEqual({
+      ...prisma.order.findMany.mock.calls[0][0].where,
+      id: 'changed',
+    });
+    expect(report.errors).toEqual([]);
+    expect(prisma.order.delete).not.toHaveBeenCalled();
+    expect(storage.deleteFile).not.toHaveBeenCalled();
+  });
+
+  it('does not touch storage when the database transaction fails', async () => {
+    const prisma = createPrisma();
+    prisma.order.findMany.mockResolvedValueOnce([{ id: 'order-1' }]);
+    prisma.order.findFirst.mockResolvedValueOnce({ photos: [photo('p', 'p.jpg')] });
+    prisma.order.delete.mockRejectedValueOnce(new Error('rollback'));
+    const storage = { deleteFile: jest.fn(), objectKeyFromUrl: jest.fn() };
+    const report = await createService(prisma, storage).purgeExpiredDrafts(NOW);
+    expect(report.errors[0].message).toBe('rollback');
+    expect(storage.deleteFile).not.toHaveBeenCalled();
+  });
+
+  it('walks beyond 2000 unchanged orders using the last ID as a lower bound', async () => {
+    const prisma = createPrisma();
+    for (let i = 0; i < 40; i++) {
+      prisma.order.findMany.mockResolvedValueOnce(
+        Array.from({ length: 50 }, (_, j) => ({ id: String(10000 + i * 50 + j) })),
+      );
+    }
+    prisma.order.findMany.mockResolvedValueOnce([{ id: '12000' }]);
+    await createService(prisma, { deleteFile: jest.fn(), objectKeyFromUrl: jest.fn() }).cleanupTrashAndUnused(NOW);
+    expect(prisma.order.findMany.mock.calls[40][0].where.id).toEqual({ gt: '11999' });
+    expect(prisma.order.findFirst).toHaveBeenCalledTimes(2001);
+  });
+
+  it('continues after the last file of a full batch was deleted', async () => {
+    const prisma = createPrisma();
+    const files = Array.from({ length: 101 }, (_, i) =>
+      photo(String(100 + i), String(i), { orderId: null, guestId: 'g' }),
+    );
+    prisma.uploadedFile.findMany.mockResolvedValueOnce(files.slice(0, 100)).mockResolvedValueOnce(files.slice(100));
+    const report = await createService(prisma, {
+      deleteFile: jest.fn(),
+      objectKeyFromUrl: jest.fn(),
+    }).purgeExpiredGuestPhotos(NOW);
+    expect(prisma.uploadedFile.findMany.mock.calls[1][0].where.id).toEqual({ gt: '199' });
+    expect(report.guestPhotosRemoved).toBe(101);
   });
 
   it('drops placed-order trash and an unused gallery photo, and keeps the cover photo', async () => {
@@ -179,7 +281,9 @@ describe('StorageCleanupService', () => {
           slotType: 'COVER',
           deletedAt: null,
           pageSnapshot: {
-            elements: [{ type: 'photo-placeholder', defaultImageUrl: cover.url, frame: { imageUrl: 'https://cdn/frame.png' } }],
+            elements: [
+              { type: 'photo-placeholder', defaultImageUrl: cover.url, frame: { imageUrl: 'https://cdn/frame.png' } },
+            ],
           },
           placeholderValues: [],
         },
@@ -192,7 +296,8 @@ describe('StorageCleanupService', () => {
         },
       ],
     };
-    prisma.order.findMany.mockResolvedValueOnce([order]);
+    prisma.order.findMany.mockResolvedValueOnce([{ id: order.id }]);
+    prisma.order.findFirst.mockResolvedValueOnce(order);
     const storage = { deleteFile: jest.fn().mockResolvedValue(undefined), objectKeyFromUrl: jest.fn() };
     const service = createService(prisma, storage);
 
@@ -231,7 +336,8 @@ describe('StorageCleanupService', () => {
         },
       ],
     };
-    prisma.order.findMany.mockResolvedValueOnce([order]);
+    prisma.order.findMany.mockResolvedValueOnce([{ id: order.id }]);
+    prisma.order.findFirst.mockResolvedValueOnce(order);
     const storage = { deleteFile: jest.fn().mockResolvedValue(undefined), objectKeyFromUrl: jest.fn() };
     const service = createService(prisma, storage);
 
@@ -271,12 +377,15 @@ describe('StorageCleanupService', () => {
           id: 'spread',
           slotType: 'SPREAD',
           deletedAt: null,
-          pageSnapshot: { elements: [{ type: 'group', children: [{ type: 'photo-placeholder', defaultImageUrl: inner.url }] }] },
+          pageSnapshot: {
+            elements: [{ type: 'group', children: [{ type: 'photo-placeholder', defaultImageUrl: inner.url }] }],
+          },
           placeholderValues: [],
         },
       ],
     };
-    prisma.order.findMany.mockResolvedValueOnce([order]);
+    prisma.order.findMany.mockResolvedValueOnce([{ id: order.id }]);
+    prisma.order.findFirst.mockResolvedValueOnce(order);
     const storage = {
       deleteFile: jest.fn().mockResolvedValue(undefined),
       objectKeyFromUrl: jest.fn().mockReturnValue('order-pdfs/order-1.pdf'),
@@ -299,34 +408,33 @@ describe('StorageCleanupService', () => {
     expect(report.ordersArchived).toBe(1);
   });
 
-  it('does not mark an order archived when a non-cover file fails to leave storage', async () => {
+  it('keeps the order archived and the failed key queued during an outage', async () => {
     const prisma = createPrisma();
     const cover = photo('cover', 'order-photos/cover.jpg');
     const inner = photo('inner', 'order-photos/inner.jpg');
-    prisma.order.findMany.mockResolvedValueOnce([
-      {
-        id: 'order-1',
-        status: 'DELIVERED',
-        deletedAt: null,
-        archivedAt: null,
-        submittedAt: new Date(NOW.getTime() - 400 * DAY),
-        createdAt: new Date(NOW.getTime() - 400 * DAY),
-        updatedAt: NOW,
-        pdfUrl: null,
-        payments: [],
-        questionAnswers: [],
-        photos: [cover, inner],
-        journalPages: [
-          {
-            id: 'cover-page',
-            slotType: 'COVER',
-            deletedAt: null,
-            pageSnapshot: { elements: [{ type: 'photo-placeholder', defaultImageUrl: cover.url }] },
-            placeholderValues: [],
-          },
-        ],
-      },
-    ]);
+    prisma.order.findMany.mockResolvedValueOnce([{ id: 'order-1' }]);
+    prisma.order.findFirst.mockResolvedValueOnce({
+      id: 'order-1',
+      status: 'DELIVERED',
+      deletedAt: null,
+      archivedAt: null,
+      submittedAt: new Date(NOW.getTime() - 400 * DAY),
+      createdAt: new Date(NOW.getTime() - 400 * DAY),
+      updatedAt: NOW,
+      pdfUrl: null,
+      payments: [],
+      questionAnswers: [],
+      photos: [cover, inner],
+      journalPages: [
+        {
+          id: 'cover-page',
+          slotType: 'COVER',
+          deletedAt: null,
+          pageSnapshot: { elements: [{ type: 'photo-placeholder', defaultImageUrl: cover.url }] },
+          placeholderValues: [],
+        },
+      ],
+    });
     const storage = {
       deleteFile: jest.fn().mockRejectedValue(new Error('s3 down')),
       objectKeyFromUrl: jest.fn().mockReturnValue(null),
@@ -335,10 +443,10 @@ describe('StorageCleanupService', () => {
 
     const report = await service.archiveDueOrders(NOW);
 
-    expect(prisma.order.update).not.toHaveBeenCalled();
-    expect(prisma.journalPage.deleteMany).not.toHaveBeenCalled();
-    expect(report.ordersArchived).toBe(0);
-    expect(report.errors[0]?.id).toBe('inner');
+    expect(prisma.order.update).toHaveBeenCalled();
+    expect(prisma.pendingStorageDelete.deleteMany).not.toHaveBeenCalled();
+    expect(report.ordersArchived).toBe(1);
+    expect(report.errors[0]?.id).toBe('order-photos/inner.jpg');
   });
 
   it('clears a journal reference before deleting a gallery photo', async () => {
