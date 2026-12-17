@@ -93,6 +93,10 @@ const { isRevealed } = useSectionReveal(sectionRef)
   &__btn {
     min-width: 220px;
     letter-spacing: $letter-spacing-button;
+
+    @include touch-from-tablet {
+      min-height: 44px;
+    }
   }
 }
 </style>

@@ -73,7 +73,7 @@
       v-model="isMenuOpen"
       location="right"
       temporary
-      width="300"
+      :width="isTablet ? 400 : 300"
       class="header__drawer"
     >
       <div class="header__drawer-content">
@@ -133,6 +133,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
+import { useViewport } from '@/composables/useViewport'
 import { scrollToSection } from '@/utils/scroll'
 import { useAuthStore } from '@/stores/auth.store'
 
@@ -151,6 +152,7 @@ const navLinks: NavLink[] = [
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const { isTablet } = useViewport()
 const isMenuOpen = ref(false)
 const isScrolled = ref(false)
 const isHomePage = computed(() => route.path === '/')
@@ -252,6 +254,10 @@ onUnmounted(() => {
     color: $text-primary;
     white-space: nowrap;
     flex-shrink: 0;
+
+    @include tablet-nav {
+      font-size: 20px;
+    }
   }
 
   &__nav {
@@ -259,8 +265,14 @@ onUnmounted(() => {
     align-items: center;
     gap: $spacing-6;
 
+    @include tablet-nav {
+      display: flex;
+      gap: $spacing-3;
+    }
+
     @include desktop-up {
       display: flex;
+      gap: $spacing-6;
     }
   }
 
@@ -275,6 +287,16 @@ onUnmounted(() => {
     &:hover {
       color: $text-primary;
     }
+
+    @include tablet-nav {
+      font-size: 13px;
+    }
+
+    @include touch-from-tablet {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
   }
 
   &__actions {
@@ -287,8 +309,16 @@ onUnmounted(() => {
     display: none;
     letter-spacing: $letter-spacing-button;
 
+    @include tablet-nav {
+      display: inline-flex;
+    }
+
     @include desktop-up {
       display: inline-flex;
+    }
+
+    @include touch-from-tablet {
+      min-height: 44px;
     }
   }
 
@@ -296,16 +326,33 @@ onUnmounted(() => {
     display: none;
     letter-spacing: $letter-spacing-button;
 
+    @include tablet-nav {
+      display: inline-flex;
+    }
+
     @include desktop-up {
       display: inline-flex;
+    }
+
+    @include touch-from-tablet {
+      min-height: 44px;
     }
   }
 
   &__account-icon {
     display: none;
 
+    @include tablet-nav {
+      display: inline-flex;
+    }
+
     @include desktop-up {
       display: inline-flex;
+    }
+
+    @include touch-from-tablet {
+      width: 44px;
+      height: 44px;
     }
   }
 
@@ -327,6 +374,10 @@ onUnmounted(() => {
     &:hover {
       background-color: $on-dark-surface-medium;
       border-color: rgba($black, 0.18);
+    }
+
+    @include tablet-nav {
+      display: none;
     }
 
     @include desktop-up {
@@ -367,6 +418,12 @@ onUnmounted(() => {
     text-align: left;
     cursor: pointer;
     color: $text-primary;
+
+    @include touch-from-tablet {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+    }
   }
 }
 

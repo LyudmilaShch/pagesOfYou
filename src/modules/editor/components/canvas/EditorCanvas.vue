@@ -760,8 +760,8 @@ const LIST_ROW_COLOR = '#4a7bd8'
 /** Screen pixels between a row's right edge and its number badge — clear of the selection handles. */
 const LIST_BADGE_OUTSET = 10
 
-// Same admin-context gate as the properties panels' own hasEditorQuestions — the customer editor
-// never provides questions, and its parts are just ordinary text blocks to the customer.
+// Same gate as the properties panels' hasEditorQuestions — only the template editor provides
+// questions. In the order editor these parts are ordinary text blocks.
 const showAiTextChainOverlay = computed(
   () =>
     !props.chromeless &&

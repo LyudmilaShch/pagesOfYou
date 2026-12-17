@@ -6,6 +6,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { StorageCleanupService } from '../storage-cleanup/storage-cleanup.service';
 import { randomBytes, randomUUID } from 'crypto';
 import { extname } from 'path';
 import { PrismaService } from '../../database';
@@ -58,6 +59,7 @@ export class FilesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: YandexStorageProvider,
+    private readonly cleanup: StorageCleanupService,
   ) {}
 
   /**
@@ -242,17 +244,13 @@ export class FilesService {
   }
 
   /**
-   * TODO: Soft-delete uploaded file. Remove from storage only after order is completed.
+   * Removes the photo from every journal page that still shows it, then deletes the object.
+   * A storage failure leaves `deletedAt` set so the nightly cleanup can retry the object.
    */
   async deleteFile(fileId: string, identity: GalleryIdentity & GalleryScope): Promise<void> {
-    await this.getOwnedFileOrThrow(fileId, identity);
-
-    await this.prisma.uploadedFile.update({
-      where: { id: fileId },
-      data: { deletedAt: new Date() },
-    });
-
-    this.logger.log(`File soft-deleted: ${fileId}`);
+    const file = await this.getOwnedFileOrThrow(fileId, identity);
+    await this.cleanup.forgetUploadedFile(file);
+    this.logger.log(`File deleted: ${fileId}`);
   }
 
   async setFavorite(fileId: string, identity: GalleryIdentity & GalleryScope, isFavorite: boolean) {
@@ -282,14 +280,9 @@ export class FilesService {
   }
 
   async deleteForAdmin(orderId: string, fileId: string): Promise<void> {
-    await this.getOrderScopedFileOrThrow(fileId, orderId);
-
-    await this.prisma.uploadedFile.update({
-      where: { id: fileId },
-      data: { deletedAt: new Date() },
-    });
-
-    this.logger.log(`File soft-deleted by admin: ${fileId}`);
+    const file = await this.getOrderScopedFileOrThrow(fileId, orderId);
+    await this.cleanup.forgetUploadedFile(file);
+    this.logger.log(`File deleted by admin: ${fileId}`);
   }
 
   private async getOrderScopedFileOrThrow(fileId: string, orderId: string) {
@@ -445,9 +438,8 @@ export class FilesService {
    * Soft-deletes guest photos whose gallery has not been touched for 14 days (the guest draft
    * lifetime). Claimed photos (`orderId` set) are kept.
    *
-   * TODO(owner): this runs when a guest gallery is listed or touched, not on a clock. Photos of
-   * a guest who never returns stay until something else lists a guest gallery. Say if you want
-   * a scheduled job instead.
+   * The nightly cleanup (and the external cron) is what actually deletes the objects. This pass
+   * only hides them from the gallery the next time any guest list is opened.
    */
   async purgeAbandonedGuestPhotos(now = new Date()): Promise<{ count: number }> {
     const cutoff = guestGalleryCutoff(now);

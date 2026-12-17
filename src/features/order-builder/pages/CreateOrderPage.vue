@@ -647,6 +647,8 @@ async function handleNext(): Promise<void> {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .create-order__topbar-inner {
@@ -712,6 +714,9 @@ async function handleNext(): Promise<void> {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .create-order__stepper-item {
@@ -730,6 +735,9 @@ async function handleNext(): Promise<void> {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 }
 
@@ -776,6 +784,9 @@ async function handleNext(): Promise<void> {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .create-order__stepper-label {
@@ -788,6 +799,9 @@ async function handleNext(): Promise<void> {
     color: $text-primary;
     font-weight: $font-weight-semibold;
   }
+
+  @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -797,6 +811,11 @@ async function handleNext(): Promise<void> {
 
   @include mobile-only {
     padding-block: $spacing-8 160px; // extra space for fixed bottom bar
+  }
+
+  @include tablet-only {
+    padding-top: $spacing-6;
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -812,6 +831,10 @@ async function handleNext(): Promise<void> {
 
   @include mobile-only {
     margin-bottom: $spacing-12;
+  }
+
+  @include tablet-only {
+    margin-bottom: $spacing-4;
   }
 }
 
@@ -833,6 +856,12 @@ async function handleNext(): Promise<void> {
     line-height: 1.15 !important;
     margin-bottom: $spacing-1 !important;
   }
+
+  @include tablet-step-heading;
+
+  @include tablet-only {
+    margin-bottom: $spacing-2 !important;
+  }
 }
 
 .create-order__subtitle {
@@ -843,6 +872,8 @@ async function handleNext(): Promise<void> {
     font-size: $font-size-caption !important;
     line-height: 1.3;
   }
+
+  @include tablet-step-description;
 }
 
 // ── Grid ──────────────────────────────────────────────────────────────────────
@@ -851,8 +882,14 @@ async function handleNext(): Promise<void> {
   grid-template-columns: 1fr;
   gap: $spacing-4;
 
-  @include tablet-up {
-    grid-template-columns: repeat(3, 1fr);
+  // Columns match the 3:4 cover, so the card hugs the photo instead of
+  // stretching across the row. Tracks start at the same left edge as the heading.
+  @include tablet-portrait {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include tablet-landscape {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   @include desktop-up {
@@ -890,6 +927,17 @@ async function handleNext(): Promise<void> {
     z-index: 10;
     padding-block: $spacing-3;
   }
+
+  @include tablet-only {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    padding-bottom: calc(#{$spacing-4} + env(safe-area-inset-bottom, 0px));
+  }
+
+  @include tablet-landscape-actions;
 }
 
 .create-order__actions-inner {
@@ -913,5 +961,20 @@ async function handleNext(): Promise<void> {
   min-width: 180px;
   letter-spacing: $letter-spacing-button;
   text-transform: none;
+}
+
+@include touch-from-tablet {
+  .create-order__btn-back,
+  .create-order__btn-next {
+    min-height: 44px;
+  }
+}
+
+@include tablet-landscape {
+  .create-order__btn-back,
+  .create-order__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
+  }
 }
 </style>

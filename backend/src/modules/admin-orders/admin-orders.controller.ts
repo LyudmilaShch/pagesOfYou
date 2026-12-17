@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   HttpCode,
   HttpStatus,
   Param,
@@ -90,6 +91,9 @@ export class AdminOrdersController {
     @Res() res: Response,
   ): Promise<void> {
     const order = await this.service.findOne(id);
+    if (order.archivedAt) {
+      throw new GoneException('Срок хранения истёк. PDF этого заказа больше недоступен.');
+    }
     const cmykPdf = await this.pdfExportService.buildPdf(order, admin);
 
     res.set({

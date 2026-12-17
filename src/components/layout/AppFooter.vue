@@ -45,8 +45,12 @@ const currentYear = computed(() => new Date().getFullYear())
     padding-bottom: $spacing-8;
 
     @include tablet-up {
-      grid-template-columns: 2fr 1fr 1fr;
+      grid-template-columns: 2fr 1fr;
       gap: $spacing-12;
+    }
+
+    @include desktop-up {
+      grid-template-columns: 2fr 1fr 1fr;
     }
   }
 

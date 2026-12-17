@@ -982,33 +982,6 @@
             @update:model-value="patchElement({ questionKey: $event[0] ?? null })"
           />
 
-          <template v-if="hasPlaceholderSync && textElement.questionKey">
-            <v-chip
-              v-if="currentPlaceholderSourceMeta"
-              size="small"
-              variant="tonal"
-              :prepend-icon="currentPlaceholderSourceMeta.icon"
-              class="editor-properties__field-label--spaced"
-            >
-              {{ currentPlaceholderSourceMeta.label }}
-            </v-chip>
-
-            <v-btn
-              variant="outlined"
-              size="small"
-              block
-              prepend-icon="mdi-refresh"
-              class="editor-properties__field-label--spaced"
-              @click="handleRevertToAnswer"
-            >
-              Обновить из анкеты
-            </v-btn>
-
-            <p v-if="revertFeedback" class="editor-properties__field-label editor-properties__field-label--spaced">
-              {{ revertFeedback }}
-            </p>
-          </template>
-
         </div>
 
         <div v-if="isAiTextElement && hasEditorQuestions" class="editor-properties__section">
@@ -1033,44 +1006,6 @@
           >
             Настроить генерацию
           </v-btn>
-
-        </div>
-
-        <div v-if="isAiTextElement && hasPlaceholderSync" class="editor-properties__section">
-
-          <p class="editor-properties__section-title">AI-текст</p>
-
-          <v-chip
-            v-if="currentPlaceholderSourceMeta"
-            size="small"
-            variant="tonal"
-            :prepend-icon="currentPlaceholderSourceMeta.icon"
-            class="editor-properties__field-label--spaced"
-          >
-            {{ currentPlaceholderSourceMeta.label }}
-          </v-chip>
-
-          <EditorTextField
-            :model-value="aiTextElement.previewPlaceholderText ?? ''"
-            label="Текст"
-            multiline
-            :rows="4"
-            @update:model-value="patchElement({ previewPlaceholderText: $event })"
-          />
-
-          <v-btn
-            variant="outlined"
-            block
-            prepend-icon="mdi-refresh"
-            :loading="isRegeneratingAiText"
-            @click="handleRegenerateAiText"
-          >
-            Перегенерировать
-          </v-btn>
-
-          <p v-if="regenerateAiTextError" class="editor-properties__field-label editor-properties__field-label--spaced">
-            {{ regenerateAiTextError }}
-          </p>
 
         </div>
 
@@ -1390,33 +1325,6 @@
             @update:model-value="patchElement({ questionKey: $event[0] ?? null })"
           />
 
-          <template v-if="hasPlaceholderSync && photoElement.questionKey">
-            <v-chip
-              v-if="currentPlaceholderSourceMeta"
-              size="small"
-              variant="tonal"
-              :prepend-icon="currentPlaceholderSourceMeta.icon"
-              class="editor-properties__field-label--spaced"
-            >
-              {{ currentPlaceholderSourceMeta.label }}
-            </v-chip>
-
-            <v-btn
-              variant="outlined"
-              size="small"
-              block
-              prepend-icon="mdi-refresh"
-              class="editor-properties__field-label--spaced"
-              @click="handleRevertToAnswer"
-            >
-              Обновить из анкеты
-            </v-btn>
-
-            <p v-if="revertFeedback" class="editor-properties__field-label editor-properties__field-label--spaced">
-              {{ revertFeedback }}
-            </p>
-          </template>
-
         </div>
 
         <div v-if="isShapeElement" class="editor-properties__section">
@@ -1623,8 +1531,6 @@ import { PANEL_SCREENS, type PanelScreenId } from './properties-panel/panel-scre
 import { createEditorQuestion, editorQuestions } from '../services/editor-questions'
 import EditorQuestionPickerField from './EditorQuestionPickerField.vue'
 import EditorListSection from './properties-panel/EditorListSection.vue'
-import { editorPlaceholderSync } from '../services/editor-placeholder-sync'
-import { extractApiErrorMessage } from '@/shared/utils/api-error.util'
 import { TEXT_EFFECT_CARDS, getTextEffectDemoStyle } from '../models/text-effect.model'
 import type { TextEffect, TextEffectCardDef } from '../models/text-effect.model'
 import {
@@ -1934,67 +1840,9 @@ const aiTextLengthSummary = computed(() => {
   return `${constraint.min ?? '—'}–${constraint.max ?? '—'} ${unitLabel}${partLabel}`
 })
 
-// True whenever we're in admin (template-build) mode — not just "there happen to be questions
-// already" — so the picker (and its "add question" form) still shows when the magazine type has
-// zero questions yet. The customer-facing editor never provides either, so this stays false there.
+// True in the template editor whenever questions can be created or already exist, so the picker
+// still shows on a magazine type that has none yet.
 const hasEditorQuestions = computed(() => editorQuestions.value.length > 0 || createEditorQuestion.value !== null)
-
-// ---------------------------------------------------------------------------
-// Sync-state (Этап 5) — customer-only, gated on editorPlaceholderSync being provided
-// (JournalPageEditorPage.vue). Never set in admin contexts, see editor-placeholder-sync.ts.
-// ---------------------------------------------------------------------------
-
-const hasPlaceholderSync = computed(() => editorPlaceholderSync.value !== null)
-
-const PLACEHOLDER_SOURCE_META: Record<string, { label: string; icon: string }> = {
-  AUTO: { label: 'Из анкеты', icon: 'mdi-clipboard-text-outline' },
-  AI: { label: 'Сгенерировано AI', icon: 'mdi-robot-outline' },
-  OVERRIDDEN: { label: 'Изменено вручную', icon: 'mdi-pencil-outline' },
-}
-
-const currentPlaceholderSourceMeta = computed(() => {
-  if (!selected.value || !editorPlaceholderSync.value) {
-    return null
-  }
-  const source = editorPlaceholderSync.value.sourceByElementId.get(selected.value.id)
-  return source ? PLACEHOLDER_SOURCE_META[source] : null
-})
-
-const revertFeedback = ref<string | null>(null)
-
-function handleRevertToAnswer(): void {
-  if (!selected.value || !editorPlaceholderSync.value) {
-    return
-  }
-  const applied = editorPlaceholderSync.value.revertToAnswer(selected.value.id)
-  revertFeedback.value = applied ? null : 'Нет сохранённого ответа на этот вопрос'
-}
-
-const isRegeneratingAiText = ref(false)
-const regenerateAiTextError = ref<string | null>(null)
-
-async function handleRegenerateAiText(): Promise<void> {
-  if (!selected.value || !editorPlaceholderSync.value) {
-    return
-  }
-  isRegeneratingAiText.value = true
-  regenerateAiTextError.value = null
-  try {
-    await editorPlaceholderSync.value.regenerateAiText(selected.value.id)
-  } catch (err) {
-    regenerateAiTextError.value = extractApiErrorMessage(err, 'Не удалось сгенерировать текст')
-  } finally {
-    isRegeneratingAiText.value = false
-  }
-}
-
-watch(
-  () => selected.value?.id,
-  () => {
-    revertFeedback.value = null
-    regenerateAiTextError.value = null
-  },
-)
 
 const isShapeElement = computed(
 

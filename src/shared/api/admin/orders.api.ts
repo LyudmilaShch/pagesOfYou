@@ -31,6 +31,9 @@ export interface AdminOrderListItem {
   currency: string
   createdAt: string
   submittedAt: string | null
+  archivedAt: string | null
+  /** When the files of this order are removed. Null once it is archived. */
+  availableUntil: string | null
   user: AdminOrderCustomer
   magazineType: AdminOrderMagazineType
 }
@@ -81,8 +84,7 @@ export interface AdminOrdersQuery {
   sortOrder?: 'asc' | 'desc'
 }
 
-/** Full document for a single journal page — feeds the advanced per-element editor, same as the
- * customer-facing one (see order-builder's `JournalPageEditorPage.vue`). */
+/** Full document for a single journal page — feeds the admin per-element editor. */
 export interface AdminOrderJournalPageDetail {
   id: string
   sortOrder: number

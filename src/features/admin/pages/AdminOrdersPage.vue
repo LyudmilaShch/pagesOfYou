@@ -83,9 +83,12 @@
 
           <!-- Status -->
           <template #[`item.status`]="{ item }">
-            <v-chip :color="ORDER_STATUS_COLORS[item.status]" size="small" variant="tonal" label>
-              {{ ORDER_STATUS_LABELS[item.status] }}
-            </v-chip>
+            <div class="ao-table__status">
+              <v-chip :color="ORDER_STATUS_COLORS[item.status]" size="small" variant="tonal" label>
+                {{ ORDER_STATUS_LABELS[item.status] }}
+              </v-chip>
+              <v-chip v-if="item.archivedAt" size="small" variant="tonal" label>В архиве</v-chip>
+            </div>
           </template>
 
           <!-- totalPrice -->
@@ -285,6 +288,12 @@ function pluralize(n: number, one: string, few: string, many: string): string {
   letter-spacing: $letter-spacing-heading;
   color: $text-primary;
   margin: 0;
+}
+
+.ao-table__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-1;
 }
 
 .ao-page__toolbar {

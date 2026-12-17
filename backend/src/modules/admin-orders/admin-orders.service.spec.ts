@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, GoneException } from '@nestjs/common';
 import { OrderStatus } from '@prisma/client';
 import { AdminOrdersService } from './admin-orders.service';
 
@@ -38,9 +38,17 @@ it('does not log a transition if another write wins after the read', async () =>
   await expect(service.updateStatus('a', OrderStatus.PAID, 'admin', updatedAt))
     .rejects.toThrow(ConflictException);
   expect(order.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-    where: { id: 'a', status: OrderStatus.SUBMITTED, updatedAt, deletedAt: null },
+    where: { id: 'a', status: OrderStatus.SUBMITTED, updatedAt, deletedAt: null, archivedAt: null },
   }));
   expect(orderEvent.create).not.toHaveBeenCalled();
+});
+
+it('keeps archived orders read-only even when the version matches', async () => {
+  const { service, order } = setup();
+  order.findFirst.mockResolvedValueOnce({ updatedAt, archivedAt: updatedAt });
+  await expect(service.updateStatus('a', OrderStatus.DRAFT, 'admin', updatedAt))
+    .rejects.toThrow(GoneException);
+  expect(order.updateMany).not.toHaveBeenCalled();
 });
 
 it('restricts the draft filter to previously submitted orders', async () => {
