@@ -11,7 +11,13 @@ import {
   PLACED_ORDER_RETENTION_MS,
   TRASH_RETENTION_MS,
 } from './retention.constants';
-import { isPlacedForRetention, trashPagesToRemove, type RetentionOrder } from './retention.rules';
+import {
+  isDueForArchive,
+  isExpiredLiveDraft,
+  isPlacedForRetention,
+  trashPagesToRemove,
+  type RetentionOrder,
+} from './retention.rules';
 
 export interface CleanupReport {
   guestPhotosRemoved: number;
@@ -39,6 +45,66 @@ type CleanupOrder = Prisma.OrderGetPayload<{ include: typeof ORDER_CLEANUP_INCLU
 type CleanupAction = 'expired' | 'deleted' | 'archive' | 'unused';
 type StoredPhoto = CleanupOrder['photos'][number];
 
+function deletedOrders(): Prisma.OrderWhereInput {
+  return { deletedAt: { not: null }, status: OrderStatus.DRAFT, payments: { none: {} } };
+}
+
+function expiredOrders(now: Date): Prisma.OrderWhereInput {
+  return {
+    status: OrderStatus.DRAFT,
+    deletedAt: null,
+    archivedAt: null,
+    updatedAt: { lt: new Date(now.getTime() - DRAFT_RETENTION_MS) },
+    payments: { none: {} },
+  };
+}
+
+function unusedOrders(now: Date): Prisma.OrderWhereInput {
+  const trashCutoff = new Date(now.getTime() - TRASH_RETENTION_MS);
+  return {
+    deletedAt: null,
+    archivedAt: null,
+    OR: [
+      { status: { not: OrderStatus.DRAFT } },
+      { payments: { some: {} } },
+      {
+        status: OrderStatus.DRAFT,
+        payments: { none: {} },
+        journalPages: {
+          some: { deletedAt: { not: null, lt: trashCutoff }, slotType: { not: PageType.COVER } },
+        },
+      },
+    ],
+  };
+}
+
+function archiveOrders(now: Date): Prisma.OrderWhereInput {
+  const cutoff = new Date(now.getTime() - PLACED_ORDER_RETENTION_MS);
+  const olderThan: Prisma.OrderWhereInput = {
+    OR: [{ submittedAt: { lt: cutoff } }, { submittedAt: null, createdAt: { lt: cutoff } }],
+  };
+  return {
+    deletedAt: null,
+    archivedAt: null,
+    AND: [
+      olderThan,
+      {
+        OR: [{ status: { not: OrderStatus.DRAFT } }, { payments: { some: {} } }],
+      },
+    ],
+  };
+}
+
+function expiredGuests(now: Date): Prisma.UploadedFileWhereInput {
+  const cutoff = guestGalleryCutoff(now);
+  return {
+    guestId: { not: null },
+    orderId: null,
+    deletedAt: null,
+    OR: [{ guestTouchedAt: { lt: cutoff } }, { guestTouchedAt: null, createdAt: { lt: cutoff } }],
+  };
+}
+
 @Injectable()
 export class StorageCleanupService {
   private readonly logger = new Logger(StorageCleanupService.name);
@@ -59,6 +125,62 @@ export class StorageCleanupService {
       ordersArchived: 0,
       errors: [],
     };
+  }
+
+  // Read-only path. A draft is destroyed before trash cleanup, while an old placed
+  // order loses unused files before archiving. Count each uploaded file only once.
+  async preview(now = new Date()) {
+    const planned = {
+      guestPhotos: await this.prisma.uploadedFile.count({ where: expiredGuests(now) }),
+      softDeletedFiles: await this.prisma.uploadedFile.count({ where: { deletedAt: { not: null } } }),
+      pendingStorageDeletes: await this.prisma.pendingStorageDelete.count(),
+      userDeletedOrders: 0,
+      expiredDrafts: 0,
+      photosInDeletedOrders: 0,
+      trashPages: 0,
+      unusedPhotos: 0,
+      ordersToArchive: 0,
+      additionalArchivePhotos: 0,
+      pdfFiles: 0,
+    };
+    const where = { OR: [deletedOrders(), expiredOrders(now), unusedOrders(now), archiveOrders(now)] };
+    let after: string | undefined;
+    for (;;) {
+      const orders: CleanupOrder[] = await this.prisma.order.findMany({
+        where: after ? { ...where, id: { gt: after } } : where,
+        include: ORDER_CLEANUP_INCLUDE,
+        orderBy: { id: 'asc' },
+        take: CLEANUP_ORDER_BATCH,
+      });
+      for (const order of orders) {
+        const retention = this.retentionOf(order);
+        const active = order.photos.filter((photo) => !photo.deletedAt);
+        if (order.deletedAt || isExpiredLiveDraft(retention, now)) {
+          if (order.deletedAt) planned.userDeletedOrders++;
+          else planned.expiredDrafts++;
+          planned.photosInDeletedOrders += active.length;
+        } else {
+          const { victims, trashIds } = await this.planUnused(this.prisma, order, now);
+          planned.trashPages += trashIds.length;
+          planned.unusedPhotos += victims.length;
+          if (!isDueForArchive(retention, now)) continue;
+          planned.ordersToArchive++;
+          const kept = coverPhotoIds(order.journalPages, active);
+          for (const file of victims) kept.add(file.id);
+          planned.additionalArchivePhotos += active.filter((file) => !kept.has(file.id)).length;
+        }
+        if (this.storage.objectKeyFromUrl(order.pdfUrl)) planned.pdfFiles++;
+      }
+      if (orders.length < CLEANUP_ORDER_BATCH) break;
+      after = orders[orders.length - 1].id;
+    }
+    const totalFiles =
+      planned.guestPhotos +
+      planned.softDeletedFiles +
+      planned.photosInDeletedOrders +
+      planned.unusedPhotos +
+      planned.additionalArchivePhotos;
+    return { dryRun: true, asOf: now.toISOString(), totalUploadedFiles: totalFiles, planned };
   }
 
   async run(now = new Date()): Promise<CleanupReport> {
@@ -124,13 +246,7 @@ export class StorageCleanupService {
   }
 
   async purgeExpiredGuestPhotos(now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
-    const cutoff = guestGalleryCutoff(now);
-    const expired: Prisma.UploadedFileWhereInput = {
-      guestId: { not: null },
-      orderId: null,
-      deletedAt: null,
-      OR: [{ guestTouchedAt: { lt: cutoff } }, { guestTouchedAt: null, createdAt: { lt: cutoff } }],
-    };
+    const expired = expiredGuests(now);
     await this.walkFiles(expired, report, async (file) => {
       // Claim and touch also require deletedAt = null, so only one writer wins.
       const deletedAt = new Date();
@@ -150,80 +266,26 @@ export class StorageCleanupService {
   }
 
   async purgeUserDeletedOrders(now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
-    await this.walkOrders(
-      { deletedAt: { not: null }, status: OrderStatus.DRAFT, payments: { none: {} } },
-      'deleted',
-      now,
-      report,
-    );
+    await this.walkOrders(deletedOrders(), 'deleted', now, report);
     return report;
   }
 
   async purgeExpiredDrafts(now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
-    await this.walkOrders(
-      {
-        status: OrderStatus.DRAFT,
-        deletedAt: null,
-        archivedAt: null,
-        updatedAt: { lt: new Date(now.getTime() - DRAFT_RETENTION_MS) },
-        payments: { none: {} },
-      },
-      'expired',
-      now,
-      report,
-    );
+    await this.walkOrders(expiredOrders(now), 'expired', now, report);
     return report;
   }
 
   async cleanupTrashAndUnused(now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
-    const trashCutoff = new Date(now.getTime() - TRASH_RETENTION_MS);
-    await this.walkOrders(
-      {
-        deletedAt: null,
-        archivedAt: null,
-        OR: [
-          { status: { not: OrderStatus.DRAFT } },
-          { payments: { some: {} } },
-          {
-            status: OrderStatus.DRAFT,
-            payments: { none: {} },
-            journalPages: {
-              some: { deletedAt: { not: null, lt: trashCutoff }, slotType: { not: PageType.COVER } },
-            },
-          },
-        ],
-      },
-      'unused',
-      now,
-      report,
-    );
+    await this.walkOrders(unusedOrders(now), 'unused', now, report);
     return report;
   }
 
   async archiveDueOrders(now = new Date(), report = this.emptyReport()): Promise<CleanupReport> {
-    const cutoff = new Date(now.getTime() - PLACED_ORDER_RETENTION_MS);
-    const olderThan: Prisma.OrderWhereInput = {
-      OR: [{ submittedAt: { lt: cutoff } }, { submittedAt: null, createdAt: { lt: cutoff } }],
-    };
-    await this.walkOrders(
-      {
-        deletedAt: null,
-        archivedAt: null,
-        AND: [
-          olderThan,
-          {
-            OR: [{ status: { not: OrderStatus.DRAFT } }, { payments: { some: {} } }],
-          },
-        ],
-      },
-      'archive',
-      now,
-      report,
-    );
+    await this.walkOrders(archiveOrders(now), 'archive', now, report);
     return report;
   }
 
-  private async cleanupOne(tx: Prisma.TransactionClient, order: CleanupOrder, now: Date) {
+  private async planUnused(tx: Prisma.TransactionClient, order: CleanupOrder, now: Date) {
     const retention = this.retentionOf(order);
     const placed = isPlacedForRetention(retention);
     const trash = trashPagesToRemove(order.journalPages, placed, now);
@@ -248,10 +310,7 @@ export class StorageCleanupService {
       return trashUsed.has(photo.id) && !used.has(photo.id);
     });
 
-    if (trash.length) {
-      await tx.journalPage.deleteMany({ where: { id: { in: trash.map((page) => page.id) } } });
-    }
-    return { victims, trashCount: trash.length };
+    return { victims, trashIds: [...trashIds] };
   }
 
   // The parent lock also blocks new payment/file foreign keys. Read eligibility again
@@ -272,7 +331,12 @@ export class StorageCleanupService {
         let victims = order.photos;
         let trashCount = 0;
         if (action === 'unused') {
-          ({ victims, trashCount } = await this.cleanupOne(tx, order, now));
+          const plan = await this.planUnused(tx, order, now);
+          victims = plan.victims;
+          trashCount = plan.trashIds.length;
+          if (trashCount) {
+            await tx.journalPage.deleteMany({ where: { id: { in: plan.trashIds } } });
+          }
         } else if (action === 'archive') {
           const covers = coverPhotoIds(order.journalPages, order.photos);
           victims = order.photos.filter((file) => !covers.has(file.id));

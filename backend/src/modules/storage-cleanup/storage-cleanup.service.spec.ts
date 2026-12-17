@@ -21,11 +21,13 @@ function createPrisma() {
   const prisma = {
     $queryRaw: jest.fn().mockResolvedValue([]),
     pendingStorageDelete: {
+      count: jest.fn().mockResolvedValue(0),
       createMany: jest.fn(),
       deleteMany: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
     },
     uploadedFile: {
+      count: jest.fn().mockResolvedValue(0),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
@@ -71,6 +73,77 @@ function createService(
 }
 
 describe('StorageCleanupService', () => {
+  it('previews all stages without writes, locks, queue draining or duplicate photo counts', async () => {
+    const prisma = createPrisma();
+    prisma.uploadedFile.count.mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+    prisma.pendingStorageDelete.count.mockResolvedValue(3);
+    const old = new Date(NOW.getTime() - 400 * DAY);
+    const cover = photo('cover', 'cover.jpg');
+    const inner = photo('inner', 'inner.jpg');
+    const page = (id: string, file: typeof cover, deletedAt: Date | null = null) => ({
+      id,
+      slotType: id === 'cover' ? 'COVER' : 'SPREAD',
+      deletedAt,
+      placeholderValues: [],
+      pageSnapshot: { url: file.url },
+    });
+    const draft = {
+      status: 'DRAFT',
+      updatedAt: old,
+      createdAt: old,
+      deletedAt: null,
+      archivedAt: null,
+      payments: [],
+      questionAnswers: [],
+      journalPages: [],
+      photos: [],
+      pdfUrl: null,
+    };
+    prisma.order.findMany.mockResolvedValueOnce([
+      { ...draft, id: 'deleted', deletedAt: old, photos: [photo('a', 'a.jpg')] },
+      { ...draft, id: 'expired', photos: [photo('b', 'b.jpg'), photo('c', 'c.jpg', { deletedAt: old })] },
+      {
+        ...draft,
+        id: 'archive',
+        status: 'PAID',
+        submittedAt: old,
+        pdfUrl: 'order.pdf',
+        photos: [cover, inner, photo('unused', 'unused.jpg')],
+        journalPages: [page('cover', cover), page('inside', inner), page('trash', inner, old)],
+      },
+    ]);
+    const storage = { deleteFile: jest.fn(), objectKeyFromUrl: jest.fn((url) => url) };
+    const result = await createService(prisma, storage).preview(NOW);
+    expect(result).toEqual({
+      dryRun: true,
+      asOf: NOW.toISOString(),
+      totalUploadedFiles: 7,
+      planned: {
+        guestPhotos: 2,
+        softDeletedFiles: 1,
+        pendingStorageDeletes: 3,
+        userDeletedOrders: 1,
+        expiredDrafts: 1,
+        photosInDeletedOrders: 2,
+        trashPages: 1,
+        unusedPhotos: 1,
+        ordersToArchive: 1,
+        additionalArchivePhotos: 1,
+        pdfFiles: 1,
+      },
+    });
+    expect(storage.deleteFile).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    for (const delegate of Object.values(prisma)) {
+      for (const [name, fn] of Object.entries(delegate)) {
+        if (jest.isMockFunction(fn) && !['count', 'findMany'].includes(name)) {
+          expect(fn).not.toHaveBeenCalled();
+        }
+      }
+    }
+  });
+
   it('deletes an abandoned guest photo from storage and the database, including its preview', async () => {
     const prisma = createPrisma();
     const guest = photo('guest-1', 'order-photos/guest.jpg', {

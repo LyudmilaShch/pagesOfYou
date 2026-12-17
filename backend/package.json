@@ -24,6 +24,7 @@
     "prisma:generate": "prisma generate",
     "prisma:studio": "prisma studio",
     "seed": "ts-node prisma/seed.ts",
+    "storage-cleanup:preview": "ts-node --transpile-only src/scripts/storage-cleanup.ts --dry-run",
     "storage-cleanup": "ts-node --transpile-only src/scripts/storage-cleanup.ts"
   },
   "dependencies": {
