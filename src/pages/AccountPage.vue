@@ -168,6 +168,10 @@
                   <p class="order-card__meta">
                     Оформлен {{ formatDate(order.submittedAt ?? order.createdAt) }}
                   </p>
+                  <p v-if="order.fulfillment" class="order-card__meta">
+                    {{ ORDER_FULFILLMENT_LABELS[order.fulfillment] }}
+                  </p>
+                  <p v-if="statusHint(order)" class="order-card__hint">{{ statusHint(order) }}</p>
                   <p v-if="order.archivedAt" class="order-card__archived">{{ ARCHIVED_ORDER_NOTE }}</p>
                   <p v-else-if="order.availableUntil" class="order-card__until">
                     Файлы хранятся до {{ formatDay(order.availableUntil) }}
@@ -247,7 +251,12 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.store'
 import { ordersApi, filesApi } from '@/features/order-builder/api/orders.api'
 import type { OrderSummary } from '@/features/order-builder/types/order.types'
-import { ORDER_STATUS_COLORS, ORDER_STATUS_LABELS } from '@/features/order-builder/constants/order-status.constants'
+import {
+  ORDER_FULFILLMENT_LABELS,
+  ORDER_STATUS_COLORS,
+  ORDER_STATUS_LABELS,
+  orderStatusHint,
+} from '@/features/order-builder/constants/order-status.constants'
 import {
   ARCHIVED_ORDER_NOTE,
   DRAFT_RETENTION_NOTE,
@@ -286,6 +295,10 @@ const displayName = computed(
 
 const drafts = computed(() => orders.value.filter((order) => order.status === 'DRAFT' && !order.archivedAt))
 const placedOrders = computed(() => orders.value.filter((order) => order.status !== 'DRAFT' || order.archivedAt))
+
+function statusHint(order: OrderSummary): string | null {
+  return orderStatusHint(order.status, order.fulfillment)
+}
 
 function hasFilledPhoto(canvas: CanvasData): boolean {
   return flattenTree(canvas.elements).some((element) => isPhotoElement(element) && !!element.defaultImageUrl)
@@ -891,6 +904,12 @@ onMounted(loadOrders)
   align-items: flex-start;
   justify-content: space-between;
   gap: $spacing-2;
+}
+
+.order-card__hint {
+  font-size: $font-size-caption;
+  color: $text-secondary;
+  margin: 0;
 }
 
 .order-card__price {

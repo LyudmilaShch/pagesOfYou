@@ -1,6 +1,6 @@
-import { BadRequestException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { OrderStatus, Prisma } from '@prisma/client';
+import { OrderEventType, OrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database';
 import { resolveAssetUrl } from '../../common/utils/asset-url.util';
 import { normalizeCanvasData } from '../../shared/types/canvas-data.types';
@@ -9,6 +9,7 @@ import { availableUntil } from '../storage-cleanup/retention.rules';
 import type { GetOrdersQueryDto } from './dto/get-orders-query.dto';
 import type { UploadOrderPhotoDto } from './dto/upload-order-photo.dto';
 import type { SaveJournalPageCanvasDto } from '../orders/dto/save-journal-page-canvas.dto';
+import { isAllowedOrderStatus, nextStatusTimestamps } from './order-status.rules';
 
 const MAGAZINE_PAGE_SUMMARY = {
   id: true,
@@ -77,6 +78,7 @@ export class AdminOrdersService {
       ...(query.status
         ? { status: query.status }
         : { OR: [{ status: { not: OrderStatus.DRAFT } }, { archivedAt: { not: null } }] }),
+      ...(query.status === OrderStatus.DRAFT ? { submittedAt: { not: null } } : {}),
       ...(query.search
         ? {
             user: {
@@ -144,6 +146,57 @@ export class AdminOrdersService {
     }
 
     return this.presentOrder(order);
+  }
+
+  /**
+   * Free choice among the statuses allowed for this order's fulfillment (layout vs print).
+   * `DRAFT` is allowed so the customer can edit again. A no-op when the status does not change.
+   * `paidAt` is filled on the way into a paid-or-later status and then kept. `completedAt` is
+   * set only for `READY` / `DELIVERED` and cleared on any other status.
+   */
+  async updateStatus(id: string, status: OrderStatus, actorId: string, expectedUpdatedAt: Date) {
+    const order = await this.ensureOrderExists(id);
+    this.assertNotArchived(order);
+    const conflict = 'Заказ уже изменён. Обновите страницу и проверьте статус.';
+    if (order.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+      throw new ConflictException(conflict);
+    }
+
+    if (order.status === status) {
+      return this.findOne(id);
+    }
+
+    if (!isAllowedOrderStatus(order.fulfillment, status)) {
+      throw new BadRequestException('Этот статус недоступен для данного типа заказа.');
+    }
+
+    const timestamps = nextStatusTimestamps(
+      status,
+      { paidAt: order.paidAt, completedAt: order.completedAt },
+      new Date(),
+    );
+
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.order.updateMany({
+        where: { id, status: order.status, updatedAt: expectedUpdatedAt, deletedAt: null, archivedAt: null },
+        data: {
+          status,
+          paidAt: timestamps.paidAt,
+          completedAt: timestamps.completedAt,
+        },
+      });
+      if (!count) throw new ConflictException(conflict);
+      await tx.orderEvent.create({
+        data: {
+          orderId: id,
+          type: OrderEventType.STATUS_CHANGED,
+          actorId,
+          metadata: { from: order.status, to: status, actorId },
+        },
+      });
+    });
+
+    return this.findOne(id);
   }
 
   /** Full document (pageSnapshot + placeholderValues) for a single journal page — used to open a

@@ -21,9 +21,27 @@
             Скачать PDF
           </v-btn>
           <v-chip v-if="archived" size="small" variant="tonal" label>В архиве</v-chip>
-          <v-chip v-else :color="STATUS_COLORS[order.status]" size="small" variant="tonal" label>
-            {{ STATUS_LABELS[order.status] }}
-          </v-chip>
+          <v-select
+            v-else
+            :model-value="statusDraft"
+            :items="statusOptions"
+            item-title="title"
+            item-value="value"
+            density="compact"
+            variant="outlined"
+            hide-details
+            :loading="savingStatus"
+            :disabled="savingStatus"
+            aria-label="Статус заказа"
+            class="od-page__status-select"
+            @update:model-value="onStatusSelected"
+          >
+            <template #selection="{ item }">
+              <v-chip :color="ORDER_STATUS_COLORS[item.value as OrderStatus]" size="small" variant="tonal" label>
+                {{ item.title }}
+              </v-chip>
+            </template>
+          </v-select>
         </div>
       </header>
 
@@ -51,6 +69,10 @@
                 <div class="od-info-list__row">
                   <dt>Журнал</dt>
                   <dd>{{ order.magazineType.name }}</dd>
+                </div>
+                <div class="od-info-list__row">
+                  <dt>Вариант</dt>
+                  <dd>{{ fulfillmentLabel }}</dd>
                 </div>
                 <div v-if="order.magazineStyle" class="od-info-list__row">
                   <dt>Стиль</dt>
@@ -133,17 +155,41 @@
       </template>
     </div>
 
+    <v-dialog v-model="cancelDialog" max-width="420" persistent>
+      <v-card>
+        <v-card-title>Отменить заказ?</v-card-title>
+        <v-card-text>
+          Статус сменится на «Отменён». Клиент увидит заказ как отменённый.
+        </v-card-text>
+        <v-card-actions>
+          <v-btn variant="text" :disabled="savingStatus" @click="dismissCancel">Не отменять</v-btn>
+          <v-spacer />
+          <v-btn color="error" :loading="savingStatus" @click="confirmCancel">Отменить заказ</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <v-snackbar v-model="showExportError" color="error" location="bottom center" :timeout="4000">
       {{ exportError }}
+    </v-snackbar>
+    <v-snackbar v-model="statusErrorOpen" color="error" location="bottom center" :timeout="4000">
+      {{ statusError }}
     </v-snackbar>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAdminOrdersStore } from '../stores/orders.store'
-import { adminOrdersApi, type AdminOrderJournalPage, type AdminOrderStatus } from '@/shared/api/admin/orders.api'
+import { adminOrdersApi, type AdminOrderJournalPage } from '@/shared/api/admin/orders.api'
+import {
+  ORDER_FULFILLMENT_LABELS,
+  ORDER_STATUS_COLORS,
+  ORDER_STATUS_LABELS,
+  allowedOrderStatuses,
+  type OrderStatus,
+} from '@/features/order-builder/constants/order-status.constants'
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
@@ -154,9 +200,11 @@ import { ARCHIVED_ORDER_NOTE } from '@/features/order-builder/constants/retentio
 const route = useRoute()
 const store = useAdminOrdersStore()
 
-const orderId = route.params.id as string
-const order = computed(() => store.current)
-const shortId = computed(() => orderId.slice(0, 8))
+const orderId = computed(() => String(route.params.id))
+const order = computed(() =>
+  !store.loadingCurrent && store.current?.id === orderId.value ? store.current : null,
+)
+const shortId = computed(() => orderId.value.slice(0, 8))
 const archived = computed(() => Boolean(order.value?.archivedAt))
 
 function onPageClick(event: MouseEvent): void {
@@ -165,9 +213,42 @@ function onPageClick(event: MouseEvent): void {
   }
 }
 
-onMounted(() => {
-  void store.loadOrder(orderId)
+const savingStatus = ref(false)
+const cancelDialog = ref(false)
+const statusDraft = computed(() => cancelDialog.value ? 'CANCELLED' : order.value?.status ?? null)
+const statusError = ref<string | null>(null)
+const statusErrorOpen = computed({
+  get: () => statusError.value !== null,
+  set: (value: boolean) => {
+    if (!value) statusError.value = null
+  },
 })
+
+const fulfillmentLabel = computed(() => {
+  const fulfillment = order.value?.fulfillment
+  if (!fulfillment) return 'Не выбран'
+  return ORDER_FULFILLMENT_LABELS[fulfillment]
+})
+
+const statusOptions = computed(() => {
+  const allowed = allowedOrderStatuses(order.value?.fulfillment ?? null)
+  const current = order.value?.status
+  const values = current && !allowed.includes(current) ? [current, ...allowed] : allowed
+  return values.map((status) => ({
+    value: status,
+    title: ORDER_STATUS_LABELS[status],
+  }))
+})
+
+watch(orderId, async (id) => {
+  cancelDialog.value = false
+  statusError.value = null
+  try {
+    await store.loadOrder(id)
+  } catch {
+    statusError.value = store.error
+  }
+}, { immediate: true })
 
 const exportingPdf = ref(false)
 const exportError = ref<string | null>(null)
@@ -192,7 +273,7 @@ async function handleExportPdf(): Promise<void> {
   exportError.value = null
 
   try {
-    const blob = await adminOrdersApi.exportPdf(orderId)
+    const blob = await adminOrdersApi.exportPdf(orderId.value)
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -219,34 +300,48 @@ function materializedCanvas(page: AdminOrderJournalPage): CanvasData {
   )
 }
 
-const STATUS_LABELS: Record<AdminOrderStatus, string> = {
-  DRAFT: 'Черновик',
-  SUBMITTED: 'Оформлен',
-  PAYMENT_PENDING: 'Ожидает оплаты',
-  PAYMENT_FAILED: 'Ошибка оплаты',
-  PAID: 'Оплачен',
-  IN_DESIGN: 'В дизайне',
-  DESIGN_REVIEW: 'На проверке',
-  APPROVED: 'Утверждён',
-  PRINTING: 'В печати',
-  SHIPPED: 'Отправлен',
-  DELIVERED: 'Доставлен',
-  CANCELLED: 'Отменён',
+function onStatusSelected(next: OrderStatus | null): void {
+  if (!next || !order.value || next === order.value.status) {
+    return
+  }
+  if (next === 'CANCELLED') {
+    cancelDialog.value = true
+    return
+  }
+  void saveStatus(next)
 }
 
-const STATUS_COLORS: Record<AdminOrderStatus, string> = {
-  DRAFT: 'default',
-  SUBMITTED: 'info',
-  PAYMENT_PENDING: 'warning',
-  PAYMENT_FAILED: 'error',
-  PAID: 'success',
-  IN_DESIGN: 'info',
-  DESIGN_REVIEW: 'warning',
-  APPROVED: 'success',
-  PRINTING: 'info',
-  SHIPPED: 'info',
-  DELIVERED: 'success',
-  CANCELLED: 'error',
+function dismissCancel(): void {
+  cancelDialog.value = false
+}
+
+function confirmCancel(): void {
+  void saveStatus('CANCELLED')
+}
+
+async function saveStatus(next: OrderStatus): Promise<void> {
+  if (savingStatus.value || !order.value) return
+  const id = order.value.id
+  savingStatus.value = true
+  statusError.value = null
+  try {
+    await store.updateStatus(id, next)
+  } catch (err: unknown) {
+    if (id === orderId.value) statusError.value = extractStatusError(err)
+  } finally {
+    cancelDialog.value = false
+    savingStatus.value = false
+  }
+}
+
+function extractStatusError(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const message = (err as { response?: { data?: { message?: string | string[] } } }).response?.data
+      ?.message
+    if (Array.isArray(message)) return message.join(' ')
+    if (typeof message === 'string' && message) return message
+  }
+  return 'Не удалось сменить статус.'
 }
 
 function formatDay(iso: string): string {
@@ -307,6 +402,11 @@ function formatPrice(value: string | null): string {
   display: flex;
   align-items: center;
   gap: $spacing-3;
+}
+
+.od-page__status-select {
+  width: 220px;
+  flex: 0 0 220px;
 }
 
 .od-page__back {

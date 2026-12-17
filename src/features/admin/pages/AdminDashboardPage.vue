@@ -127,9 +127,9 @@ const catalogStats = computed(() => [
 
 // Groups the real per-status counts (see AdminOrdersController.getStats) into the three buckets
 // this widget shows — "Новые" (just placed, not yet worked on), "В работе" (paid through
-// printing), "Доставлены" (actually delivered). CANCELLED deliberately isn't in any bucket here
-// (it's neither new nor in progress nor delivered) — still counted in `catalogStats`' "Всего
-// заказов" above, just not broken out on this row.
+// shipping), "Завершены" (layout ready or print delivered). CANCELLED deliberately isn't in any
+// bucket here — still counted in `catalogStats`' "Всего заказов" above, just not broken out
+// on this row. Retired design statuses are not part of these buckets.
 const orderStats = computed(() => {
   const byStatus = orderStatsData.value?.byStatus
   const sum = (...statuses: Array<keyof NonNullable<typeof byStatus>>) =>
@@ -139,10 +139,10 @@ const orderStats = computed(() => {
     { label: 'Новые', value: sum('SUBMITTED', 'PAYMENT_PENDING'), color: 'info' },
     {
       label: 'В работе',
-      value: sum('PAID', 'IN_DESIGN', 'DESIGN_REVIEW', 'APPROVED', 'PRINTING', 'SHIPPED'),
+      value: sum('PAID', 'PRINTING', 'SHIPPED'),
       color: 'warning',
     },
-    { label: 'Доставлены', value: sum('DELIVERED'), color: 'success' },
+    { label: 'Завершены', value: sum('READY', 'DELIVERED'), color: 'success' },
   ]
 })
 
