@@ -1,4 +1,4 @@
-import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import { BadGatewayException, Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -52,8 +52,6 @@ export class YandexStorageProvider implements IStorageProvider {
       endpoint: this.endpoint,
       forcePathStyle: true,
       credentials: { accessKeyId: accessKeyId ?? '', secretAccessKey: secretAccessKey ?? '' },
-      // SDK 3.729+ adds a CRC32 checksum to every PutObject. Yandex Object Storage
-      // does not accept those headers and answers 403 with "Access Denied".
       requestChecksumCalculation: 'WHEN_REQUIRED',
       responseChecksumValidation: 'WHEN_REQUIRED',
     });
@@ -70,15 +68,26 @@ export class YandexStorageProvider implements IStorageProvider {
   async uploadBuffer(key: string, body: Buffer, contentType: string): Promise<string> {
     this.assertConfigured();
 
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.bucketName,
-        Key: key,
-        Body: body,
-        ContentType: contentType,
-        ACL: 'public-read',
-      }),
-    );
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucketName,
+          Key: key,
+          Body: body,
+          ContentType: contentType,
+          ACL: 'public-read',
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'AccessDenied') throw error;
+      const metadata = (error as Error & {
+        $metadata?: { httpStatusCode?: number; requestId?: string };
+      }).$metadata;
+      this.logger.error(
+        `Yandex PutObject AccessDenied status=${metadata?.httpStatusCode ?? 'unknown'} requestId=${metadata?.requestId ?? 'unknown'}`,
+      );
+      throw new BadGatewayException('Хранилище отклонило загрузку. Обратитесь в поддержку сайта.');
+    }
 
     this.logger.debug(`Uploaded buffer to Yandex Object Storage: ${key}`);
     return this.getFileUrl(key);
