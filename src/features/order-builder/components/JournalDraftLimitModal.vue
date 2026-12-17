@@ -10,6 +10,7 @@
       <p class="journal-limit__text">
         {{ journalDraftLimitMessage({ mode, limit, keptInBrowser }) }}
       </p>
+      <p v-if="mode === 'guest'" class="journal-limit__retention">{{ GUEST_RETENTION_NOTE }}</p>
 
       <div v-if="cards.length" class="journal-limit__list">
         <article v-for="card in cards" :key="card.id" class="journal-limit__card">
@@ -78,6 +79,7 @@ import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThu
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import { presentCustomerPageCanvas } from '../utils/missing-photos.util'
 import { journalDraftLimitMessage } from '../utils/journal-draft-limit.util'
+import { GUEST_RETENTION_NOTE } from '../constants/retention-copy'
 import type { JournalPage, OrderSummary } from '../types/order.types'
 import type { StoredLocalDraft } from '../utils/local-draft-storage.util'
 
@@ -186,7 +188,19 @@ function formatDate(iso: string): string {
   font-size: $font-size-body-sm;
   color: $text-secondary;
   text-align: center;
+  margin: 0 0 $spacing-3;
+
+  &:not(:has(+ .journal-limit__retention)) {
+    margin-bottom: $spacing-6;
+  }
+}
+
+.journal-limit__retention {
   margin: 0 0 $spacing-6;
+  font-size: $font-size-caption;
+  line-height: 1.45;
+  color: $text-secondary;
+  text-align: center;
 }
 
 .journal-limit__list {

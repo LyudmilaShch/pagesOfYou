@@ -10,11 +10,18 @@
           <h1 class="od-page__title">Заказ №{{ shortId }}</h1>
         </div>
         <div v-if="order" class="od-page__header-actions">
-          <v-btn variant="outlined" size="small" :loading="exportingPdf" @click="handleExportPdf">
+          <v-btn
+            variant="outlined"
+            size="small"
+            :loading="exportingPdf"
+            :disabled="archived"
+            @click="handleExportPdf"
+          >
             <v-icon size="16" start>mdi-file-pdf-box</v-icon>
             Скачать PDF
           </v-btn>
-          <v-chip :color="STATUS_COLORS[order.status]" size="small" variant="tonal" label>
+          <v-chip v-if="archived" size="small" variant="tonal" label>В архиве</v-chip>
+          <v-chip v-else :color="STATUS_COLORS[order.status]" size="small" variant="tonal" label>
             {{ STATUS_LABELS[order.status] }}
           </v-chip>
         </div>
@@ -30,6 +37,12 @@
       </div>
 
       <template v-else>
+        <p class="od-page__retention">{{ ADMIN_RETENTION_NOTE }}</p>
+        <p v-if="archived" class="od-page__archived">{{ ARCHIVED_ORDER_NOTE }}</p>
+        <p v-else-if="order.availableUntil" class="od-page__until">
+          Файлы до {{ formatDay(order.availableUntil) }}
+        </p>
+
         <div class="od-page__grid">
           <!-- Summary card -->
           <v-card variant="outlined" class="od-card">
@@ -99,12 +112,14 @@
               <router-link
                 v-for="page in order.journalPages"
                 :key="page.id"
-                :to="{ name: 'admin-order-journal-page-editor', params: { orderId, journalPageId: page.id } }"
+                :to="archived ? { name: 'admin-order-detail', params: { id: orderId } } : { name: 'admin-order-journal-page-editor', params: { orderId, journalPageId: page.id } }"
                 class="od-page-item"
+                :class="{ 'od-page-item--locked': archived }"
+                @click="onPageClick"
               >
                 <div class="od-page-item__thumbs">
                   <JournalSpreadThumbnail :canvas-data="materializedCanvas(page)" />
-                  <div class="od-page-item__edit-overlay">
+                  <div v-if="!archived" class="od-page-item__edit-overlay">
                     <v-icon size="20" color="white">mdi-pencil-outline</v-icon>
                   </div>
                 </div>
@@ -135,6 +150,7 @@ import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
 import { tocEntriesForPage } from '@/features/order-builder/utils/journal-structure.util'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
+import { ADMIN_RETENTION_NOTE, ARCHIVED_ORDER_NOTE } from '@/features/order-builder/constants/retention-copy'
 
 const route = useRoute()
 const store = useAdminOrdersStore()
@@ -142,6 +158,13 @@ const store = useAdminOrdersStore()
 const orderId = route.params.id as string
 const order = computed(() => store.current)
 const shortId = computed(() => orderId.slice(0, 8))
+const archived = computed(() => Boolean(order.value?.archivedAt))
+
+function onPageClick(event: MouseEvent): void {
+  if (archived.value) {
+    event.preventDefault()
+  }
+}
 
 onMounted(() => {
   void store.loadOrder(orderId)
@@ -227,6 +250,14 @@ const STATUS_COLORS: Record<AdminOrderStatus, string> = {
   CANCELLED: 'error',
 }
 
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString('ru-RU', {
     day: '2-digit',
@@ -300,6 +331,26 @@ function formatPrice(value: string | null): string {
   letter-spacing: $letter-spacing-heading;
   color: $text-primary;
   margin: 0;
+}
+
+.od-page__retention,
+.od-page__archived {
+  margin: 0;
+  max-width: 640px;
+  font-size: $font-size-body-sm;
+  line-height: 1.45;
+  color: $text-secondary;
+}
+
+.od-page__until {
+  margin: 0;
+  font-size: $font-size-caption;
+  color: $text-muted;
+}
+
+.od-page-item--locked {
+  cursor: default;
+  pointer-events: none;
 }
 
 .od-page__loading,

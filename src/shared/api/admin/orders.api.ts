@@ -39,6 +39,9 @@ export interface AdminOrderListItem {
   currency: string
   createdAt: string
   submittedAt: string | null
+  archivedAt: string | null
+  /** When the files of this order are removed. Null once it is archived. */
+  availableUntil: string | null
   user: AdminOrderCustomer
   magazineType: AdminOrderMagazineType
 }
