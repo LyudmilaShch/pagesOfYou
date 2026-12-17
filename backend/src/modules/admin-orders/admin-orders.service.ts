@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OrderEventType, OrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database';
@@ -68,6 +68,7 @@ export class AdminOrdersService {
       deletedAt: null,
       // Default view is "placed orders" — a customer still shopping (DRAFT) isn't an order yet.
       status: query.status ?? { not: OrderStatus.DRAFT },
+      ...(query.status === OrderStatus.DRAFT ? { submittedAt: { not: null } } : {}),
       ...(query.search
         ? {
             user: {
@@ -143,8 +144,12 @@ export class AdminOrdersService {
    * `paidAt` is filled on the way into a paid-or-later status and then kept. `completedAt` is
    * set only for `READY` / `DELIVERED` and cleared on any other status.
    */
-  async updateStatus(id: string, status: OrderStatus, actorId: string) {
+  async updateStatus(id: string, status: OrderStatus, actorId: string, expectedUpdatedAt: Date) {
     const order = await this.ensureOrderExists(id);
+    const conflict = 'Заказ уже изменён. Обновите страницу и проверьте статус.';
+    if (order.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+      throw new ConflictException(conflict);
+    }
 
     if (order.status === status) {
       return this.findOne(id);
@@ -160,24 +165,25 @@ export class AdminOrdersService {
       new Date(),
     );
 
-    await this.prisma.$transaction([
-      this.prisma.order.update({
-        where: { id },
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.order.updateMany({
+        where: { id, status: order.status, updatedAt: expectedUpdatedAt, deletedAt: null },
         data: {
           status,
           paidAt: timestamps.paidAt,
           completedAt: timestamps.completedAt,
         },
-      }),
-      this.prisma.orderEvent.create({
+      });
+      if (!count) throw new ConflictException(conflict);
+      await tx.orderEvent.create({
         data: {
           orderId: id,
           type: OrderEventType.STATUS_CHANGED,
           actorId,
           metadata: { from: order.status, to: status, actorId },
         },
-      }),
-    ]);
+      });
+    });
 
     return this.findOne(id);
   }

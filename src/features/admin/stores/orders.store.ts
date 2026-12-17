@@ -17,6 +17,7 @@ export const useAdminOrdersStore = defineStore('adminOrders', () => {
 
   const current = ref<AdminOrderDetail | null>(null)
   const loadingCurrent = ref(false)
+  let loadVersion = 0
 
   async function loadOrders(query: AdminOrdersQuery = {}): Promise<void> {
     loading.value = true
@@ -38,8 +39,12 @@ export const useAdminOrdersStore = defineStore('adminOrders', () => {
     id: string,
     status: AdminOrderStatus,
   ): Promise<void> {
-    const updated = await adminOrdersApi.updateStatus(id, status)
-    current.value = updated
+    if (current.value?.id !== id || loadingCurrent.value) {
+      throw new Error('Заказ ещё не загружен.')
+    }
+    const version = loadVersion
+    const updated = await adminOrdersApi.updateStatus(id, status, current.value.updatedAt)
+    if (version === loadVersion && current.value?.id === id) current.value = updated
     const index = items.value.findIndex((item) => item.id === id)
     if (index !== -1) {
       items.value[index] = {
@@ -51,15 +56,19 @@ export const useAdminOrdersStore = defineStore('adminOrders', () => {
   }
 
   async function loadOrder(id: string): Promise<void> {
+    const version = ++loadVersion
+    current.value = null
     loadingCurrent.value = true
     error.value = null
     try {
-      current.value = await adminOrdersApi.getOne(id)
+      const order = await adminOrdersApi.getOne(id)
+      if (version === loadVersion) current.value = order
     } catch (err) {
+      if (version !== loadVersion) return
       error.value = extractMessage(err)
       throw err
     } finally {
-      loadingCurrent.value = false
+      if (version === loadVersion) loadingCurrent.value = false
     }
   }
 

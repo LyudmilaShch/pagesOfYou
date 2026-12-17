@@ -164,10 +164,10 @@ export const adminOrdersApi = {
     return withResolvedDetail(data.data)
   },
 
-  async updateStatus(id: string, status: AdminOrderStatus): Promise<AdminOrderDetail> {
+  async updateStatus(id: string, status: AdminOrderStatus, expectedUpdatedAt: string): Promise<AdminOrderDetail> {
     const { data } = await adminHttp.patch<BackendResponse<AdminOrderDetail>>(
       `/admin/orders/${id}/status`,
-      { status },
+      { status, expectedUpdatedAt },
     )
     return withResolvedDetail(data.data)
   },

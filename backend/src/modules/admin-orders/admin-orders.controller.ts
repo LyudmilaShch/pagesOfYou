@@ -75,7 +75,7 @@ export class AdminOrdersController {
     @Body() body: UpdateOrderStatusDto,
     @CurrentUser() admin: AdminJwtPayload,
   ) {
-    return this.service.updateStatus(id, body.status, admin.sub);
+    return this.service.updateStatus(id, body.status, admin.sub, new Date(body.expectedUpdatedAt));
   }
 
   // Bypasses the global TransformInterceptor's { success, data } JSON envelope via a raw @Res() —

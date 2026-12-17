@@ -73,8 +73,9 @@ export function allowedOrderStatuses(
   return [...SHARED_PREFIX, 'CANCELLED']
 }
 
-/** Placed-order statuses for the admin list filter. Drafts and retired design statuses are omitted. */
+/** DRAFT only lists previously submitted orders returned for editing. */
 export const ADMIN_ORDER_STATUS_FILTERS: readonly OrderStatus[] = [
+  'DRAFT',
   'SUBMITTED',
   'PAYMENT_PENDING',
   'PAID',
@@ -96,7 +97,7 @@ export function orderStatusHint(
     case 'SUBMITTED':
       return 'Заказ принят, ожидаем оплату.'
     case 'PAYMENT_PENDING':
-      return 'Платёж создан, ждём подтверждение банка.'
+      return 'Ждём подтверждения оплаты.'
     case 'PAID':
       if (fulfillment === 'LAYOUT') return 'Оплата прошла, готовим макет.'
       if (fulfillment === 'PRINT')

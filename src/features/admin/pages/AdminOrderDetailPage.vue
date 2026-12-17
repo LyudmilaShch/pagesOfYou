@@ -164,7 +164,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAdminOrdersStore } from '../stores/orders.store'
 import { adminOrdersApi, type AdminOrderJournalPage } from '@/shared/api/admin/orders.api'
@@ -184,33 +184,21 @@ import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThu
 const route = useRoute()
 const store = useAdminOrdersStore()
 
-const orderId = route.params.id as string
-const order = computed(() => store.current)
-const shortId = computed(() => orderId.slice(0, 8))
+const orderId = computed(() => String(route.params.id))
+const order = computed(() =>
+  !store.loadingCurrent && store.current?.id === orderId.value ? store.current : null,
+)
+const shortId = computed(() => orderId.value.slice(0, 8))
 
-const statusDraft = ref<OrderStatus | null>(null)
 const savingStatus = ref(false)
 const cancelDialog = ref(false)
+const statusDraft = computed(() => cancelDialog.value ? 'CANCELLED' : order.value?.status ?? null)
 const statusError = ref<string | null>(null)
 const statusErrorOpen = computed({
   get: () => statusError.value !== null,
   set: (value: boolean) => {
     if (!value) statusError.value = null
   },
-})
-
-watch(
-  () => order.value?.status,
-  (status) => {
-    if (!cancelDialog.value) statusDraft.value = status ?? null
-  },
-  { immediate: true },
-)
-
-watch(cancelDialog, (open) => {
-  if (!open && !savingStatus.value && order.value?.status !== 'CANCELLED') {
-    statusDraft.value = order.value?.status ?? null
-  }
 })
 
 const fulfillmentLabel = computed(() => {
@@ -229,9 +217,15 @@ const statusOptions = computed(() => {
   }))
 })
 
-onMounted(() => {
-  void store.loadOrder(orderId)
-})
+watch(orderId, async (id) => {
+  cancelDialog.value = false
+  statusError.value = null
+  try {
+    await store.loadOrder(id)
+  } catch {
+    statusError.value = store.error
+  }
+}, { immediate: true })
 
 const exportingPdf = ref(false)
 const exportError = ref<string | null>(null)
@@ -256,7 +250,7 @@ async function handleExportPdf(): Promise<void> {
   exportError.value = null
 
   try {
-    const blob = await adminOrdersApi.exportPdf(orderId)
+    const blob = await adminOrdersApi.exportPdf(orderId.value)
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -285,11 +279,9 @@ function materializedCanvas(page: AdminOrderJournalPage): CanvasData {
 
 function onStatusSelected(next: OrderStatus | null): void {
   if (!next || !order.value || next === order.value.status) {
-    statusDraft.value = order.value?.status ?? null
     return
   }
   if (next === 'CANCELLED') {
-    statusDraft.value = next
     cancelDialog.value = true
     return
   }
@@ -298,7 +290,6 @@ function onStatusSelected(next: OrderStatus | null): void {
 
 function dismissCancel(): void {
   cancelDialog.value = false
-  statusDraft.value = order.value?.status ?? null
 }
 
 function confirmCancel(): void {
@@ -306,18 +297,16 @@ function confirmCancel(): void {
 }
 
 async function saveStatus(next: OrderStatus): Promise<void> {
-  if (savingStatus.value) return
+  if (savingStatus.value || !order.value) return
+  const id = order.value.id
   savingStatus.value = true
   statusError.value = null
   try {
-    await store.updateStatus(orderId, next)
-    cancelDialog.value = false
-    statusDraft.value = next
+    await store.updateStatus(id, next)
   } catch (err: unknown) {
-    statusDraft.value = order.value?.status ?? null
-    cancelDialog.value = false
-    statusError.value = extractStatusError(err)
+    if (id === orderId.value) statusError.value = extractStatusError(err)
   } finally {
+    cancelDialog.value = false
     savingStatus.value = false
   }
 }

@@ -148,7 +148,7 @@ const router = useRouter()
 
 const STATUS_FILTER_OPTIONS = ADMIN_ORDER_STATUS_FILTERS.map((status) => ({
   value: status,
-  title: ORDER_STATUS_LABELS[status],
+  title: status === 'DRAFT' ? 'Возвращён в черновики' : ORDER_STATUS_LABELS[status],
 }))
 
 // ── Table options ────────────────────────────────────────────────────────────
