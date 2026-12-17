@@ -694,7 +694,7 @@ async function finish(): Promise<void> {
     }
 
     // Checkout is a real backend order's page (`requiresAuth`) — a guest's local draft has to
-    // become one first, same as JournalPageEditorPage.vue's own "Оформить заказ" flow.
+    // become one first.
     if (store.isLocalDraft) {
       const authenticated = await requireAuth()
       if (!authenticated) {
@@ -782,6 +782,10 @@ onBeforeUnmount(() => {
   @include mobile-only {
     background-color: $bg-primary;
   }
+
+  @include tablet-only {
+    background-color: $bg-primary;
+  }
 }
 
 .journal-review-page__topbar {
@@ -797,6 +801,8 @@ onBeforeUnmount(() => {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .journal-review-page__topbar-inner {
@@ -861,6 +867,9 @@ onBeforeUnmount(() => {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .journal-review-page__stepper-item {
@@ -879,6 +888,9 @@ onBeforeUnmount(() => {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -935,6 +947,9 @@ onBeforeUnmount(() => {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .journal-review-page__stepper-label {
@@ -951,6 +966,9 @@ onBeforeUnmount(() => {
   .journal-review-page__stepper-item--done & {
     color: $text-secondary;
   }
+
+  @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 .journal-review-page__main {
@@ -1016,6 +1034,8 @@ onBeforeUnmount(() => {
     line-height: 1.15 !important;
     margin-bottom: $spacing-1 !important;
   }
+
+  @include tablet-step-heading;
 }
 
 .journal-review-page__subtitle {
@@ -1026,6 +1046,8 @@ onBeforeUnmount(() => {
     font-size: $font-size-caption !important;
     line-height: 1.3;
   }
+
+  @include tablet-step-description;
 }
 
 .journal-review-page__book-wrap {
@@ -1041,6 +1063,8 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(12px);
   border-top: 1px solid $border-light;
   padding-block: $spacing-4;
+
+  @include tablet-landscape-actions;
 
   @include mobile-only {
     background: $bg-primary;
@@ -1096,6 +1120,67 @@ onBeforeUnmount(() => {
     .v-icon {
       display: none;
     }
+  }
+}
+
+@include tablet-only {
+  .journal-review-page__main {
+    padding-block: $spacing-4 $spacing-3;
+  }
+
+  .journal-review-page__intro {
+    margin-bottom: $spacing-3;
+  }
+
+  .journal-review-page__title {
+    margin-bottom: $spacing-1 !important;
+  }
+}
+
+@include tablet-only {
+  .journal-review-page__container {
+    max-width: none;
+    flex-direction: row;
+    align-items: stretch;
+    gap: $spacing-8;
+  }
+
+  .journal-review-page__intro {
+    order: 2;
+    flex: 0 1 280px;
+    margin: 0;
+    text-align: left;
+    align-self: center;
+  }
+
+  .journal-review-page__book-wrap {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .journal-review-page__subtitle {
+    margin-inline: 0;
+  }
+}
+
+@include tablet-landscape {
+  .journal-review-page__btn-back,
+  .journal-review-page__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
+  }
+}
+
+@include touch-from-tablet {
+  .journal-review-page__btn-back,
+  .journal-review-page__btn-next,
+  .journal-review-page__missing-photos-pill {
+    min-height: 44px;
+  }
+
+  .journal-review-page__actions {
+    padding-bottom: calc(#{$spacing-4} + env(safe-area-inset-bottom, 0px));
   }
 }
 </style>

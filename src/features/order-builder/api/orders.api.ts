@@ -233,16 +233,12 @@ export const ordersApi = {
     return data.data
   },
 
-  /** Advanced per-element editor save — replaces the journal page's full document and clears any
-   * simple-mode placeholder diffs (see backend `saveJournalPageCanvas`). */
-  async saveJournalPageCanvas(
-    orderId: string,
-    journalPageId: string,
-    canvasData: CanvasData,
-  ): Promise<OrderDetail> {
-    const { data } = await http.patch<BackendResponse<OrderDetail>>(
-      `/orders/${orderId}/journal-pages/${journalPageId}/canvas`,
-      { canvasData },
+  /** Drops one gallery photo from every page snapshot and photo placeholder. The server matches
+   * the URL itself — the client does not send a canvas document. */
+  async stripJournalPhoto(orderId: string, url: string): Promise<OrderDetail> {
+    const { data } = await http.post<BackendResponse<OrderDetail>>(
+      `/orders/${orderId}/journal-photos/strip`,
+      { url },
     )
     return data.data
   },

@@ -537,6 +537,10 @@ onMounted(loadOrders)
   @include mobile-only {
     flex-wrap: wrap;
   }
+
+  @include tablet-portrait {
+    flex-wrap: wrap;
+  }
 }
 
 .profile-card__avatar {
@@ -739,6 +743,10 @@ onMounted(loadOrders)
   gap: $spacing-4;
 
   @include tablet-up {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  @include desktop-up {
     grid-template-columns: repeat(3, 1fr);
   }
 }
@@ -857,6 +865,21 @@ onMounted(loadOrders)
 .journal-card__continue {
   text-transform: none;
   flex: 1;
+}
+
+@include tablet-portrait {
+  .profile-card__logout {
+    flex: 1 0 100%;
+  }
+}
+
+@include touch-from-tablet {
+  .journal-card__continue,
+  .profile-card__logout,
+  .profile-card__edit-name {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 .order-card__top-row {

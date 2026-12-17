@@ -326,6 +326,17 @@ const handleCardClick = (image: string) => {
     }
   }
 
+  @include touch {
+    .examples__cover-overlay {
+      background-color: rgba($black, 0.4);
+    }
+
+    .examples__cover-content {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   &__card:focus-within {
     .examples__cover-overlay {
       background-color: rgba($black, 0.4);

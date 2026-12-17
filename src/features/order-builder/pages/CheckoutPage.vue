@@ -653,6 +653,8 @@ function pluralizeDays(n: number): string {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .checkout-page__topbar-inner {
@@ -738,6 +740,9 @@ function pluralizeDays(n: number): string {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .checkout-page__stepper-item {
@@ -756,6 +761,9 @@ function pluralizeDays(n: number): string {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -808,6 +816,9 @@ function pluralizeDays(n: number): string {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .checkout-page__stepper-label {
@@ -824,6 +835,9 @@ function pluralizeDays(n: number): string {
   .checkout-page__stepper-item--done & {
     color: $text-secondary;
   }
+
+  @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -852,6 +866,11 @@ function pluralizeDays(n: number): string {
   display: grid;
   grid-template-columns: 1fr;
   gap: $spacing-6;
+
+  @include tablet-landscape {
+    grid-template-columns: 1fr 300px;
+    align-items: start;
+  }
 
   @include desktop-up {
     grid-template-columns: 1fr 340px;
@@ -905,6 +924,10 @@ function pluralizeDays(n: number): string {
   // Side-by-side flex:1 buttons get cramped on narrow phones — "Курьером до двери" wraps awkwardly
   // at half-width. Stacked, each keeps a comfortable touch target and its label on one line.
   @include mobile-only {
+    flex-direction: column;
+  }
+
+  @media (max-width: 900px) {
     flex-direction: column;
   }
 }
@@ -1109,5 +1132,39 @@ function pluralizeDays(n: number): string {
   font-size: $font-size-caption;
   color: $text-muted;
   text-align: center;
+}
+
+@include tablet-landscape {
+  .checkout-summary {
+    position: sticky;
+    top: 80px;
+  }
+}
+
+@include tablet-portrait {
+  .checkout-page {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .checkout-summary__submit {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 12;
+    width: 100%;
+    margin: 0;
+    min-height: 48px;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+@include touch-from-tablet {
+  .checkout-variant__option,
+  .checkout-method,
+  .checkout-summary__submit {
+    min-height: 44px;
+  }
 }
 </style>
