@@ -75,7 +75,7 @@
           <p class="photo-upload-page__eyebrow text-caption text-secondary">Шаг 2 из 5 — Фото</p>
           <h1 class="photo-upload-page__title text-h3">Добавьте фотографии в журнал</h1>
           <p class="photo-upload-page__subtitle text-body text-secondary">
-            {{ photoUploadIntro(photosToUpload) }}
+            {{ photoUploadIntro(photosToUpload, distributeLabel) }}
           </p>
           <p v-if="store.isLocalDraft" class="photo-upload-page__retention text-caption text-secondary">
             {{ GUEST_RETENTION_NOTE }}
@@ -162,7 +162,7 @@
               <p class="photo-upload-page__eyebrow text-caption text-secondary">Шаг 2 из 5 — Фото</p>
               <h1 class="photo-upload-page__title text-h3">Добавьте фотографии в журнал</h1>
               <p class="photo-upload-page__subtitle text-body text-secondary">
-                {{ photoUploadIntro(photosToUpload) }}
+                {{ photoUploadIntro(photosToUpload, distributeLabel) }}
               </p>
               <p v-if="store.isLocalDraft" class="photo-upload-page__retention text-caption text-secondary">
                 {{ GUEST_RETENTION_NOTE }}
@@ -235,24 +235,23 @@
                 </button>
               </p>
               <button
-                v-if="distributing || (hasAutoFillSlots && hasUnusedPhotos)"
                 type="button"
                 class="photo-upload-page__distribute"
-                :disabled="distributing || uploading"
+                :disabled="!canDistribute"
                 :aria-busy="distributing"
                 @click="distributePhotos"
               >
                 <v-progress-circular v-if="distributing" indeterminate size="14" width="2" color="primary" />
                 <v-icon v-else size="16">mdi-auto-fix</v-icon>
-                {{ distributing ? 'Распределяем фото…' : 'Распределить автоматически' }}
+                {{ distributeLabel }}
               </button>
               <p
-                v-else-if="photos.length && !uploading && hasAutoFillSlots"
+                v-if="photos.length && !uploading && !distributing && hasAutoFillSlots && !hasUnusedPhotos"
                 class="photo-upload-page__placed"
                 role="status"
               >
                 <v-icon size="18" aria-hidden="true">mdi-check-circle-outline</v-icon>
-                <span>Все фото размещены. Можно добавить ещё или использовать снимок повторно.</span>
+                <span>Все фото размещены. Можно добавить ещё.</span>
               </p>
             </div>
             <PhotoUploadErrorList :messages="uploadErrors" />
@@ -537,6 +536,10 @@ const missingPhotoPages = computed(() => collectPhotoSlotPreview(store.order?.jo
 const placementFacts = computed(() => photoFacts(store.order?.journalPages ?? []))
 const hasAutoFillSlots = computed(() => placementFacts.value.some(canAutoPlaceCustomerPhoto))
 const hasUnusedPhotos = computed(() => unusedGalleryPhotos(placementFacts.value, photos.value).length > 0)
+const distributeLabel = computed(() => isMobileViewport.value ? 'Авторасстановка' : 'Распределить автоматически')
+const canDistribute = computed(() =>
+  !distributing.value && !uploading.value && hasAutoFillSlots.value && hasUnusedPhotos.value,
+)
 const missingPhotoCount = computed(() => countEmptyPhotoSlots(missingPhotoPages.value))
 const photosToUpload = computed(() => countPhotosToUpload(store.order?.journalPages ?? []))
 
@@ -769,7 +772,7 @@ function markPhotoLoaded(id: string, event: Event): void {
 }
 
 async function distributePhotos(): Promise<void> {
-  if (!store.order || distributing.value || uploading.value) {
+  if (!store.order || !canDistribute.value) {
     return
   }
 
@@ -1754,7 +1757,7 @@ onBeforeUnmount(() => {
 }
 
 // Desktop: «С телефона» and «Распределить автоматически» share one row, the counter sits under them.
-// On phones the action gets a separate full-width row below the counter.
+// Keep the phone action beside the counter, including while uploads are in progress.
 .photo-upload-page__place {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1852,8 +1855,8 @@ onBeforeUnmount(() => {
 
 @include mobile-only {
   .photo-upload-page__place {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: $spacing-2;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: $spacing-1;
     margin-top: $spacing-2;
   }
 
@@ -1865,23 +1868,34 @@ onBeforeUnmount(() => {
     grid-column: 1;
     grid-row: 1;
     min-width: 0;
-    white-space: nowrap;
+    gap: 2px $spacing-1;
+    font-size: 13px;
   }
 
   .photo-upload-page__distribute {
-    grid-column: 1;
-    grid-row: 2;
-    width: 100%;
+    grid-column: 2;
+    grid-row: 1;
+    gap: $spacing-1;
     min-height: 44px;
-    padding: $spacing-2 $spacing-3;
-    border: 0;
-    background: $accent-tint;
+    padding: 0 10px;
+    font-size: 13px;
+    // The visible button is 34px tall, the touch target stays 44px.
+    border: 5px solid transparent;
+    border-inline-width: 0;
+    border-radius: 16px;
+    background-clip: padding-box;
+    background-color: $accent-tint;
     color: #962950;
     white-space: normal;
     line-height: 1.3;
 
+    &:hover:not(:disabled) {
+      background: $accent-tint padding-box;
+      border-color: transparent;
+    }
+
     &:active:not(:disabled) {
-      background: #f8ccdd;
+      background-color: #f8ccdd;
     }
   }
 
