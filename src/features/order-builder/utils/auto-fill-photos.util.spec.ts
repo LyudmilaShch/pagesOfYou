@@ -1,3 +1,4 @@
+import { photoFacts } from './missing-photos.util'
 import type { JournalPage } from '../types/order.types'
 import type { GalleryPhoto } from '../api/photo-gallery.api'
 import { describe, expect, it } from 'vitest'
@@ -5,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyAutoFillToJournalPages,
   matchPhotosToPlaceholders,
+  unusedGalleryPhotos,
   type AutoFillPhoto,
   type AutoFillPlaceholder,
 } from './auto-fill-photos.util'
@@ -104,4 +106,14 @@ describe('applyAutoFillToJournalPages', () => {
     expect(result.filledCount).toBe(0)
     expect(result.remainingEmptyCount).toBe(1)
   })
+})
+
+it('offers automatic placement again after adding a new photo', () => {
+  const placed = applyAutoFillToJournalPages([page('first')], [file('used')])
+  const facts = photoFacts([
+    { ...page('first'), pageSnapshot: placed.changedPages[0].canvasData },
+    page('empty'),
+  ])
+  expect(unusedGalleryPhotos(facts, [file('used')])).toEqual([])
+  expect(unusedGalleryPhotos(facts, [file('used'), file('new')])).toEqual([file('new')])
 })

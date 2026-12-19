@@ -2,7 +2,8 @@ import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { mapTree, walkTree } from '@/modules/editor/utils/element-tree.util'
 import type { GalleryPhoto } from '../api/photo-gallery.api'
-import { collectEmptyAutoFillSlots } from './missing-photos.util'
+import { photoFacts } from './missing-photos.util'
+import { collectAutoFillTargets, type CustomerPhotoFact } from './photo-slot-rules.util'
 import { samePhotoUrl } from './strip-photo-url.util'
 import type { JournalPage } from '../types/order.types'
 
@@ -109,6 +110,18 @@ export interface AutoFillJournalPagesResult {
   remainingEmptyCount: number
 }
 
+/** The button and the matcher must agree about photos already used in the journal. */
+export function unusedGalleryPhotos(facts: CustomerPhotoFact[], photos: GalleryPhoto[]): GalleryPhoto[] {
+  const used = facts.flatMap(({ userUrl, adminImageUrl }) => [userUrl, adminImageUrl])
+    .map((url) => url?.trim() ?? '')
+    .filter(Boolean)
+  return photos.filter((photo) => {
+    if (!photo.url || used.some((url) => samePhotoUrl(url, photo.url))) return false
+    used.push(photo.url)
+    return true
+  })
+}
+
 /** Fills empty photo-placeholders across every page — leaves anything already set by the user
  * (manually or by a previous auto-fill run) untouched. Pure function: doesn't touch stores or the
  * network, so the same logic runs identically for a guest's in-memory draft and a real order. */
@@ -117,7 +130,8 @@ export function applyAutoFillToJournalPages(
   photos: GalleryPhoto[],
   onlyPageIds?: ReadonlySet<string>,
 ): AutoFillJournalPagesResult {
-  const targets = collectEmptyAutoFillSlots(journalPages, onlyPageIds)
+  const facts = photoFacts(journalPages)
+  const targets = collectAutoFillTargets(facts, onlyPageIds)
   const eligible = new Map<string, Set<string>>()
   for (const { journalPageId, elementId } of targets) {
     const ids = eligible.get(journalPageId) ?? new Set<string>()
@@ -125,20 +139,13 @@ export function applyAutoFillToJournalPages(
     eligible.set(journalPageId, ids)
   }
 
-  const used: string[] = []
   const slots: AutoFillPlaceholder[] = []
   const pages = journalPages.map((page) => {
-    for (const value of page.placeholderValues) {
-      const url = value.jsonValue?.url?.trim()
-      if (value.valueType === 'PHOTO' && url) used.push(url)
-    }
-
     const canvas = normalizeCanvasData(page.pageSnapshot)
     // The same template (and element id) may occur on several spreads.
     const keys = new Map<string, string>()
     walkTree(canvas.elements, (element) => {
       if (element.type !== 'photo-placeholder') return
-      if (element.defaultImageUrl) used.push(element.defaultImageUrl.trim())
       if (!eligible.get(page.id)?.has(element.id)) return
 
       const key = String(slots.length)
@@ -151,9 +158,7 @@ export function applyAutoFillToJournalPages(
   })
 
   const available: AutoFillPhoto[] = []
-  for (const photo of photos) {
-    if (!photo.url || used.some((url) => samePhotoUrl(url, photo.url))) continue
-    used.push(photo.url)
+  for (const photo of unusedGalleryPhotos(facts, photos)) {
     available.push({
       id: photo.id,
       url: photo.url,

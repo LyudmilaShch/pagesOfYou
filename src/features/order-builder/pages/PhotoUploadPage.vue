@@ -235,17 +235,25 @@
                 </button>
               </p>
               <button
-                v-if="photos.length > 0"
+                v-if="distributing || (hasAutoFillSlots && hasUnusedPhotos)"
                 type="button"
                 class="photo-upload-page__distribute"
-                :disabled="distributing || uploading || !hasAutoFillSlots"
+                :disabled="distributing || uploading"
                 :aria-busy="distributing"
                 @click="distributePhotos"
               >
                 <v-progress-circular v-if="distributing" indeterminate size="14" width="2" color="primary" />
                 <v-icon v-else size="16">mdi-auto-fix</v-icon>
-                Распределить автоматически
+                {{ distributing ? 'Распределяем фото…' : 'Распределить автоматически' }}
               </button>
+              <p
+                v-else-if="photos.length && !uploading && hasAutoFillSlots"
+                class="photo-upload-page__placed"
+                role="status"
+              >
+                <v-icon size="18" aria-hidden="true">mdi-check-circle-outline</v-icon>
+                <span>Все фото размещены. Можно добавить ещё или использовать снимок повторно.</span>
+              </p>
             </div>
             <PhotoUploadErrorList :messages="uploadErrors" />
             <div v-if="photos.length > 0" class="photo-upload-page__grid-header">
@@ -439,14 +447,15 @@ import { ensureOrderForRoute } from '../utils/ensure-order-for-route.util'
 import { getGalleryScope } from '../utils/photo-gallery-scope.util'
 import { getJournalPageDisplayName } from '../utils/journal-structure.util'
 import {
-  collectEmptyAutoFillSlots,
+  photoFacts,
   countEmptyPhotoSlots,
   countPhotosToUpload,
   hasMissingCustomerPhotos,
   presentCustomerPages,
   collectPhotoSlotPreview,
 } from '../utils/missing-photos.util'
-import { applyAutoFillToJournalPages } from '../utils/auto-fill-photos.util'
+import { canAutoPlaceCustomerPhoto } from '../utils/photo-slot-rules.util'
+import { applyAutoFillToJournalPages, unusedGalleryPhotos } from '../utils/auto-fill-photos.util'
 import QuestionnaireBook from '../components/questionnaire/QuestionnaireBook.vue'
 import PhotoTouchDragGhost from '../components/PhotoTouchDragGhost.vue'
 import { usePhotoTouchDrag } from '../composables/use-photo-touch-drag'
@@ -525,7 +534,9 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const { isMobile: isMobileViewport, isTablet } = useViewport()
 
 const missingPhotoPages = computed(() => collectPhotoSlotPreview(store.order?.journalPages ?? []))
-const hasAutoFillSlots = computed(() => collectEmptyAutoFillSlots(store.order?.journalPages ?? []).length > 0)
+const placementFacts = computed(() => photoFacts(store.order?.journalPages ?? []))
+const hasAutoFillSlots = computed(() => placementFacts.value.some(canAutoPlaceCustomerPhoto))
+const hasUnusedPhotos = computed(() => unusedGalleryPhotos(placementFacts.value, photos.value).length > 0)
 const missingPhotoCount = computed(() => countEmptyPhotoSlots(missingPhotoPages.value))
 const photosToUpload = computed(() => countPhotosToUpload(store.order?.journalPages ?? []))
 
@@ -765,10 +776,6 @@ async function distributePhotos(): Promise<void> {
   distributing.value = true
   try {
     const result = applyAutoFillToJournalPages(store.order.journalPages, photos.value)
-    if (!result.filledCount) {
-      uploadErrors.value = ['Все фото уже размещены. Добавьте ещё фото или выберите снимок вручную.']
-      return
-    }
     for (const changed of result.changedPages) {
       await store.savePlaceholders(
         changed.journalPageId,
@@ -1747,7 +1754,7 @@ onBeforeUnmount(() => {
 }
 
 // Desktop: «С телефона» and «Распределить автоматически» share one row, the counter sits under them.
-// Mobile: the phone button is hidden, and the distribute button shrinks to the right of the counter.
+// On phones the action gets a separate full-width row below the counter.
 .photo-upload-page__place {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1827,10 +1834,26 @@ onBeforeUnmount(() => {
   color: $text-primary;
 }
 
+.photo-upload-page__placed {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: $spacing-2;
+  align-items: flex-start;
+  margin: 0;
+  font-size: $font-size-body-sm;
+  line-height: 1.4;
+  color: $text-secondary;
+
+  .v-icon {
+    color: $accent-deep;
+    margin-top: 1px;
+  }
+}
+
 @include mobile-only {
   .photo-upload-page__place {
-    grid-template-columns: auto minmax(0, 1fr);
-    row-gap: 0;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: $spacing-2;
     margin-top: $spacing-2;
   }
 
@@ -1846,17 +1869,24 @@ onBeforeUnmount(() => {
   }
 
   .photo-upload-page__distribute {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-    max-width: 100%;
-    gap: $spacing-1;
-    padding: $spacing-1 $spacing-2;
-    border-radius: $radius-md;
-    font-size: $font-size-caption;
-    line-height: 1.2;
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    min-height: 44px;
+    padding: $spacing-2 $spacing-3;
+    border: 0;
+    background: $accent-tint;
+    color: #962950;
     white-space: normal;
-    text-align: center;
+    line-height: 1.3;
+
+    &:active:not(:disabled) {
+      background: #f8ccdd;
+    }
+  }
+
+  .photo-upload-page__placed {
+    grid-row: 2;
   }
 }
 
@@ -1879,6 +1909,10 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: $spacing-3;
   margin-top: $spacing-4;
+
+  @include mobile-only {
+    display: none;
+  }
 }
 
 .photo-upload-page__grid {
