@@ -8,11 +8,11 @@ export const COVER_GALLERY_BANNER =
   'Выберите вертикальное фото в хорошем качестве. Лучше всего подойдёт снимок со спокойным фоном и без большого количества мелких деталей — так текст и оформление обложки будут выглядеть аккуратно и хорошо читаться.'
 
 /** Intro under the photo-step title. `count` is how many photos the line asks for. */
-export function photoUploadIntro(count: number): string {
+export function photoUploadIntro(count: number, buttonLabel = 'Распределить автоматически'): string {
   const placement = 'Хотите изменить расположение? Перетащите фото из галереи на нужную страницу.'
   if (count > 0) {
     const word = pluralize(count, 'фотографию', 'фотографии', 'фотографий')
-    return `Загрузите ${count} ${word} — мы автоматически расставим их по страницам журнала. ${placement}`
+    return `Загрузите ${count} ${word} — разложить по страницам можно кнопкой «${buttonLabel}». ${placement}`
   }
   return `Фото расставлены. ${placement}`
 }

@@ -11,6 +11,19 @@ const SAMPLE_PROSE =
   'мелочей складывается наша история. '
 
 const SAMPLE_REPEATS = 40
+
+/** Generated prose comes back in paragraphs. A sample that is one unbroken line asks for more
+ * characters than the box can hold once blank lines sit between paragraphs. */
+function proseWithParagraphBreaks(prose: string): string {
+  const sentences = prose.split(/(?<=[.!?])\s+/).filter(Boolean)
+  if (sentences.length < 2) {
+    return prose
+  }
+  return sentences
+    .map((sentence, index) => (index > 0 && index % 2 === 0 ? `\n\n${sentence}` : sentence))
+    .join(' ')
+    .replace(/ \n\n/g, '\n\n')
+}
 // Leaves room for the variance between the sample and real generated text (longer words wrap
 // earlier), so a box filled to the estimate doesn't overflow.
 const SAFETY_FACTOR = 0.9
@@ -25,7 +38,7 @@ export interface AiTextBoxCapacity {
  * of the sample, measured with the same Konva.Text wrapping the canvas uses. */
 export function estimateAiTextBoxCapacity(element: AiTextPlaceholder): AiTextBoxCapacity {
   const textElement = element as unknown as TextPlaceholder
-  const rawSample = SAMPLE_PROSE.repeat(SAMPLE_REPEATS)
+  const rawSample = proseWithParagraphBreaks(SAMPLE_PROSE).repeat(SAMPLE_REPEATS)
   const sample = element.textTransform === 'uppercase' ? rawSample.toUpperCase() : rawSample
   const { width, height } = element.size
 

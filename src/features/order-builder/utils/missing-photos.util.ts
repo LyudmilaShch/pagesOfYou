@@ -49,7 +49,7 @@ function userPhotoUrl(
   return typeof saved === 'string' && saved.trim() ? saved.trim() : null
 }
 
-function photoFacts(journalPages: JournalPage[]): CustomerPhotoFact[] {
+export function photoFacts(journalPages: JournalPage[]): CustomerPhotoFact[] {
   const facts: CustomerPhotoFact[] = []
   let spreadIndex = 0
 

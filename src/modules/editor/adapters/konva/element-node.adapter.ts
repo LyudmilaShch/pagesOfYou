@@ -27,6 +27,7 @@ import { TEXT_VERTICAL_ALIGN_DEFAULT } from '../../utils/normalize-text-placehol
 import { isTextPlaceholderType } from '../../utils/normalize-text-placeholder.util'
 import { resolveKonvaFontStyle } from '../../utils/text-style.util'
 import { measureKonvaText } from '../../utils/text-measure.util'
+import { fitParagraphSpacing } from '../../utils/text-paragraph-fit.util'
 import { buildAiTextElementPreview } from '../../utils/ai-text-preview.util'
 import {
   clampPhotoCrop,
@@ -867,9 +868,16 @@ export function resolveTextContent(
 }
 
 function buildBaseTextConfig(textEl: TextPlaceholder, displayText?: string | null) {
-  const text = resolveTextContent(textEl, displayText)
   const innerWidth = Math.max(1, textEl.size.width - TEXT_BOX_PADDING * 2)
   const frameHeight = Math.max(1, textEl.size.height - TEXT_BOX_PADDING * 2)
+  const raw = resolveTextContent(textEl, displayText)
+  // Paragraph gaps (`\n\n`) are a full extra line. When that is what spills past the frame,
+  // draw the paragraphs with a single break so the block stays inside it.
+  const text = fitParagraphSpacing(
+    raw,
+    (value) => measureKonvaText({ text: value, element: textEl, maxWidth: innerWidth }).textHeight,
+    frameHeight,
+  )
   // Konva's own verticalAlign only works together with a fixed node height, and a fixed height
   // makes Konva drop the lines that don't fit. Shift the node instead, and leave its height
   // unset so a block taller than the frame (AI preview, a journal font already at its floor)
@@ -1059,6 +1067,8 @@ function getTextEffectKonvaProps(effect: TextEffect | null, textColor: string): 
       }
     case 'stroke':
       // "Контур" — only the outline remains, the letters' interior fill is hidden.
+      // Round joins: the default miter spikes past sharp Cyrillic corners, so the outline
+      // reads thicker than the width that was set.
       return {
         fillEnabled: false,
         stroke:
@@ -1066,6 +1076,8 @@ function getTextEffectKonvaProps(effect: TextEffect | null, textColor: string): 
             ? withAlpha(effect.params.color, effect.params.opacity / 100)
             : effect.params.color,
         strokeWidth: effect.params.width,
+        lineJoin: 'round',
+        lineCap: 'round',
       }
     case 'outlined':
       // "С контуром" — the normal filled text, with an outline traced around it.
@@ -1076,6 +1088,8 @@ function getTextEffectKonvaProps(effect: TextEffect | null, textColor: string): 
             : effect.params.color,
         strokeWidth: effect.params.width,
         fillAfterStrokeEnabled: true,
+        lineJoin: 'round',
+        lineCap: 'round',
       }
     case 'neon':
       // Radiates a colored shadow using the text's own base color (no separate color of its

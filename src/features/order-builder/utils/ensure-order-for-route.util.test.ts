@@ -7,20 +7,29 @@ import {
   LOST_LOCAL_DRAFT_MESSAGE,
   type OrderRouteStore,
 } from './ensure-order-for-route.util.ts'
+import { rememberAdoptedLocalOrder } from './adopted-local-order.util.ts'
 import { saveLocalDraft, type StoredLocalDraft } from './local-draft-storage.util.ts'
 
 function installMemoryStorage(): void {
-  const store = new Map<string, string>()
-  const storage = {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value)
-    },
-    removeItem: (key: string) => {
-      store.delete(key)
-    },
+  const buckets = {
+    local: new Map<string, string>(),
+    session: new Map<string, string>(),
   }
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  for (const [name, store] of [
+    ['localStorage', buckets.local],
+    ['sessionStorage', buckets.session],
+  ] as const) {
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+    }
+    Object.defineProperty(globalThis, name, { configurable: true, value: storage })
+  }
 }
 
 function order(id: string): OrderDetail {
@@ -82,6 +91,17 @@ describe('ensureOrderForRoute', () => {
     )
     assert.deepEqual(restored, [])
     assert.deepEqual(loaded, [])
+  })
+
+  it('opens the server order a guest draft became after a visit to the profile', async () => {
+    installMemoryStorage()
+    rememberAdoptedLocalOrder('local-a', 'order-77')
+    const { store, restored, loaded } = fakeStore()
+
+    await ensureOrderForRoute('local-a', store)
+
+    assert.deepEqual(restored, [])
+    assert.deepEqual(loaded, ['order-77'])
   })
 
   it('loads a server order by id', async () => {

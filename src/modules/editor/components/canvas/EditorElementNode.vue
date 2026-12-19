@@ -392,6 +392,7 @@ const pageContentClipConfig = computed(() => {
     {
       position: displayPosition.value,
       size: props.element.size,
+      rotation: props.element.rotation,
       type: props.element.type,
     },
     store.pageWidth,
@@ -426,7 +427,12 @@ const showTransformGroupVisuals = computed(
 )
 
 const transformPreviewClipConfig = computed(() => {
-  if (isTransforming.value && useSpreadSplit.value) {
+  // While the angle is still moving, the stored rotation is the old one. A clip built from it
+  // would cut the text mid-gesture. The page polygon is applied again once the angle is saved.
+  const rotating =
+    isTransforming.value &&
+    (activeTransformerAnchor.value === 'rotater' || Math.abs(props.element.rotation) > 0.001)
+  if (isTransforming.value && (useSpreadSplit.value || rotating)) {
     return undefined
   }
 
