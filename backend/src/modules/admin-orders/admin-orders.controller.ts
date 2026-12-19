@@ -58,6 +58,16 @@ export class AdminOrdersController {
     return this.service.getStats();
   }
 
+  @Get('layout-issues/pending')
+  pendingIssues() {
+    return this.service.pendingLayoutIssues();
+  }
+
+  @Patch(':id/layout-issue')
+  setLayoutIssueStatus(@Param('id') id: string, @Body('resolved') resolved: unknown) {
+    return this.service.setLayoutIssueStatus(id, resolved);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get order by id, with journal pages' })
   @ApiParam({ name: 'id', description: 'Prisma cuid' })

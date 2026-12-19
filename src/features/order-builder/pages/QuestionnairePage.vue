@@ -530,6 +530,10 @@ async function load(): Promise<void> {
       throw new Error('Заказ не найден.')
     }
 
+    if (order.layoutExports) {
+      await router.replace({ name: 'order-review', params: { orderId: order.id } })
+      return
+    }
     seedAnswersFromOrder()
 
     const questions: Question[] = await catalogApi.getQuestions(order.magazineTypeId)

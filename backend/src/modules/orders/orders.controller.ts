@@ -1,3 +1,5 @@
+import { Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { OrdersService } from './orders.service';
@@ -219,6 +221,27 @@ export class OrdersController {
   @ApiOperation({ summary: 'Remove the promo code applied to a draft order' })
   removePromoCode(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.ordersService.removePromoCode(id, user.sub);
+  }
+
+  @Post(':id/layout/payment')
+  payLayout(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body('confirmed') confirmed: unknown) {
+    return this.ordersService.submit(id, user.sub, confirmed === true);
+  }
+
+  @Post(':id/layout/pdf')
+  async download(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Res() res: Response) {
+    const result = await this.ordersService.downloadLayout(id, user.sub);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': 'attachment; filename="journal.pdf"',
+      'Cache-Control': 'private, no-store',
+    }).send(result);
+  }
+
+  @Post(':id/layout/issue')
+  reportIssue(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body('message') message: unknown,
+    @Body('network') network: unknown, @Body('profile') profile: unknown) {
+    return this.ordersService.reportLayoutIssue(id, user.sub, message, network, profile);
   }
 
   @Post(':id/submit')

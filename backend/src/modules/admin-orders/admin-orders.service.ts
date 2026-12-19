@@ -26,7 +26,7 @@ const LIST_INCLUDE = {
 } satisfies Prisma.OrderInclude;
 
 const DETAIL_INCLUDE = {
-  user: { select: { id: true, phone: true, name: true, email: true } },
+  user: { select: { id: true, phone: true, name: true, email: true, designerNetwork: true, designerProfile: true } },
   magazineType: { select: { id: true, name: true, coverImage: true } },
   magazineStyle: { select: { id: true, name: true } },
   journalPages: {
@@ -71,13 +71,15 @@ export class AdminOrdersService {
     const limit = query.limit ?? 20;
     const skip = (page - 1) * limit;
 
+    const pendingReview = query.review === 'pending';
     const where: Prisma.OrderWhereInput = {
+      ...(pendingReview ? { layoutIssue: { not: null }, layoutIssueResolved: false } : {}),
       deletedAt: null,
       // Default view is placed orders, plus anything already archived (a draft that had a payment
       // can be archived too, and should not disappear from this list).
       ...(query.status
         ? { status: query.status }
-        : { OR: [{ status: { not: OrderStatus.DRAFT } }, { archivedAt: { not: null } }] }),
+        : pendingReview ? {} : { OR: [{ status: { not: OrderStatus.DRAFT } }, { archivedAt: { not: null } }] }),
       ...(query.status === OrderStatus.DRAFT ? { submittedAt: { not: null } } : {}),
       ...(query.search
         ? {
@@ -133,6 +135,24 @@ export class AdminOrdersService {
     }
 
     return { total, byStatus };
+  }
+
+  pendingLayoutIssues() {
+    return this.prisma.order.findMany({
+      where: { deletedAt: null, layoutIssue: { not: null }, layoutIssueResolved: false },
+      select: { id: true, magazineType: { select: { name: true } }, layoutIssueAt: true },
+      orderBy: { layoutIssueAt: 'asc' },
+    });
+  }
+
+  async setLayoutIssueStatus(id: string, resolved: unknown) {
+    if (typeof resolved !== 'boolean') throw new BadRequestException('Некорректный статус обращения.');
+    const result = await this.prisma.order.updateMany({
+      where: { id, deletedAt: null, layoutIssue: { not: null } },
+      data: { layoutIssueResolved: resolved },
+    });
+    if (!result.count) throw new NotFoundException('Обращение не найдено.');
+    return this.findOne(id);
   }
 
   async findOne(id: string) {

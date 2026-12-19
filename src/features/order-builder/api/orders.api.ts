@@ -149,6 +149,24 @@ export const ordersApi = {
     return data.data
   },
 
+  async payLayout(orderId: string): Promise<OrderDetail> {
+    const { data } = await http.post<BackendResponse<OrderDetail>>('/orders/' + orderId + '/layout/payment', { confirmed: true })
+    return data.data
+  },
+
+  async downloadLayout(orderId: string): Promise<Blob> {
+    const { data } = await http.post<Blob>('/orders/' + orderId + '/layout/pdf', {}, {
+      // High-resolution spreads are rendered sequentially and can take several minutes.
+      responseType: 'blob', timeout: 600_000,
+    })
+    return data
+  },
+
+  async reportLayoutIssue(orderId: string, message: string, network: string, profile: string): Promise<OrderDetail> {
+    const { data } = await http.post<BackendResponse<OrderDetail>>('/orders/' + orderId + '/layout/issue', { message, network, profile })
+    return data.data
+  },
+
   async submit(orderId: string): Promise<OrderDetail> {
     const { data } = await http.post<BackendResponse<OrderDetail>>(`/orders/${orderId}/submit`)
     return data.data

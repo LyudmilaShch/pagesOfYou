@@ -15,7 +15,7 @@
          visual (desktop keeps the thin "5/5" text instead). This page is always step 5. Steps
          2–4 are clickable; step 1 (journal type) stays locked because the draft already exists
          and the type is the journal's foundation. The active step isn't clickable. -->
-    <ol class="checkout-page__stepper" aria-label="Шаг 5 из 5: Оплата">
+    <ol v-if="!paidLayout" class="checkout-page__stepper" aria-label="Шаг 5 из 5: Оплата">
       <li
         v-for="step in ORDER_STEPS"
         :key="step.step"
@@ -54,6 +54,11 @@
         {{ loadError }}
       </v-alert>
 
+      <LayoutDownload v-else-if="order && paidLayout" :order="order" @update="order = $event" />
+      <section v-else-if="order && order.status !== 'DRAFT'" class="checkout-card">
+        <p>Заказ оформлен. PDF будет доступен после подтверждения оплаты.</p>
+        <router-link :to="{ name: 'account' }">В личный кабинет</router-link>
+      </section>
       <div v-else-if="order" class="checkout-page__container">
         <div class="checkout-page__forms">
           <section class="checkout-card">
@@ -67,7 +72,7 @@
                 :disabled="choosingVariant"
                 @click="chooseFulfillment('LAYOUT')"
               >
-                <span>Только макет</span>
+                <span>PDF без печати</span>
                 <strong>{{ formatPrice(quote.layoutTotal) }}</strong>
               </button>
               <button
@@ -191,7 +196,14 @@
           </section>
 
           <!-- Сроки изготовления -->
-          <section class="checkout-card checkout-card--info">
+          <section v-if="order.fulfillment === 'LAYOUT'" class="checkout-card">
+            <h2 class="checkout-card__title">PDF без печати</h2>
+            <p>После оплаты можно сразу скачать PDF. После первой выгрузки ответы анкеты изменить нельзя.</p>
+            <p class="mt-2">Если заметите ошибку, дизайнер бесплатно исправит её в течение 24 часов после обращения.</p>
+            <v-btn variant="text" color="primary" @click="goToStep(4)">Посмотреть макет</v-btn>
+            <v-checkbox v-model="confirmed" hide-details color="primary" label="Я проверил(а) журнал и подтверждаю, что макет готов" />
+          </section>
+          <section v-else class="checkout-card checkout-card--info">
             <v-icon size="22" color="primary">mdi-clock-outline</v-icon>
             <p>Изготовление журнала занимает {{ productionDaysLabel }} после подтверждения заказа.</p>
           </section>
@@ -264,11 +276,11 @@
             size="large"
             block
             class="checkout-summary__submit"
-            :disabled="!canSubmit"
+            :disabled="!canSubmit || choosingVariant || (order.fulfillment === 'LAYOUT' && !confirmed)"
             :loading="submitting"
             @click="handleFinalSubmit"
           >
-            Оформить заказ
+            {{ order.fulfillment === 'LAYOUT' ? 'Оплатить и получить PDF' : 'Оформить заказ' }}
           </v-btn>
           <p v-if="!order.fulfillment" class="checkout-summary__hint">
             Выберите макет или печать
@@ -287,7 +299,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
@@ -302,6 +314,8 @@ import {
   isCdekWidgetConfigured,
 } from '@/shared/config/cdek'
 import { settingsApi } from '@/shared/api/settings.api'
+import { useOrderBuilderStore } from '../stores/order-builder.store'
+import LayoutDownload from '../components/LayoutDownload.vue'
 import { ordersApi } from '../api/orders.api'
 import { hasMissingCustomerPhotos, presentCustomerPageCanvas } from '../utils/missing-photos.util'
 import { countSpreadSlots } from '../utils/journal-structure.util'
@@ -339,6 +353,10 @@ function goToStep(step: number): void {
 }
 
 const order = ref<OrderDetail | null>(null)
+const builder = useOrderBuilderStore()
+watch(order, (value) => {
+  if (value && value.id === builder.order?.id && value.paidAt) builder.order = value
+})
 const loading = ref(true)
 const loadError = ref<string | null>(null)
 
@@ -364,6 +382,8 @@ const promoInput = ref('')
 const applyingPromo = ref(false)
 const promoError = ref('')
 
+const confirmed = ref(false)
+const paidLayout = computed(() => !!order.value?.paidAt)
 const submitting = ref(false)
 
 const snackbar = reactive({ show: false, text: '', color: 'success' as string })
@@ -447,7 +467,7 @@ async function loadOrder(): Promise<void> {
   loadError.value = null
   try {
     const detail = await ordersApi.getOne(orderId.value)
-    if (hasMissingCustomerPhotos(detail.journalPages)) {
+    if (detail.status === 'DRAFT' && hasMissingCustomerPhotos(detail.journalPages)) {
       await router.replace({ name: 'order-review', params: { orderId: orderId.value } })
       return
     }
@@ -591,6 +611,12 @@ async function handleRemovePromo(): Promise<void> {
 async function handleFinalSubmit(): Promise<void> {
   submitting.value = true
   try {
+    if (order.value?.fulfillment === 'LAYOUT') {
+      if (!confirmed.value) return
+      order.value = await ordersApi.payLayout(orderId.value)
+      window.scrollTo(0, 0)
+      return
+    }
     await ordersApi.submit(orderId.value)
     snackbar.text = 'Заказ отправлен!'
     snackbar.color = 'success'

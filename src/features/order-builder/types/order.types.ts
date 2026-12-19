@@ -107,6 +107,10 @@ export interface OrderDetail {
     printPricePerExtraSpread: string | null
   }
   /** Пусто, пока на последнем шаге не выбран макет или печать. */
+  layoutExports?: number
+  layoutIssueResolved?: boolean
+  layoutIssue?: string | null
+  paidAt?: string | null
   fulfillment: OrderFulfillment | null
   journalPages: JournalPage[]
   questionAnswers: QuestionAnswer[]
@@ -161,6 +165,10 @@ export interface OrderSummary {
   id: string
   status: OrderStatus
   /** «Только макет» или «С печатью». Пусто, если заказ оформили до появления выбора. */
+  layoutExports?: number
+  layoutIssueResolved?: boolean
+  layoutIssue?: string | null
+  paidAt?: string | null
   fulfillment: OrderFulfillment | null
   totalPrice: string | null
   createdAt: string

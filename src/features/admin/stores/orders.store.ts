@@ -19,19 +19,24 @@ export const useAdminOrdersStore = defineStore('adminOrders', () => {
   const loadingCurrent = ref(false)
   let loadVersion = 0
 
+  let listVersion = 0
+
   async function loadOrders(query: AdminOrdersQuery = {}): Promise<void> {
+    const version = ++listVersion
     loading.value = true
     error.value = null
     try {
       const result = await adminOrdersApi.list(query)
+      if (version !== listVersion) return
       items.value = result.items
       total.value = result.total
       totalPages.value = result.totalPages
     } catch (err) {
+      if (version !== listVersion) return
       error.value = extractMessage(err)
       throw err
     } finally {
-      loading.value = false
+      if (version === listVersion) loading.value = false
     }
   }
 

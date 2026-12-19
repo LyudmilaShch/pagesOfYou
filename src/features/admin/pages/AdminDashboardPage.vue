@@ -11,6 +11,13 @@
         <span class="dashboard__date">{{ formattedDate }}</span>
       </header>
 
+      <router-link v-if="pendingIssues.length" class="dashboard__issue-link"
+        :to="{ name: 'admin-orders', query: { review: 'pending' } }">
+        <v-alert type="warning" variant="tonal" title="Обращения на рассмотрении">
+          Открыть заказы · {{ pendingIssues.length }}
+        </v-alert>
+      </router-link>
+      <v-alert v-if="issuesError" type="error" variant="tonal">Не удалось загрузить обращения.</v-alert>
       <v-divider class="dashboard__divider" />
 
       <!-- Stats grid -->
@@ -90,6 +97,16 @@ const formattedDate = computed(() =>
 
 const magazineTypesCount = ref<number | null>(null)
 const orderStatsData = ref<AdminOrderStats | null>(null)
+
+const pendingIssues = ref<Awaited<ReturnType<typeof adminOrdersApi.pendingLayoutIssues>>>([])
+const issuesError = ref(false)
+onMounted(async () => {
+  try {
+    pendingIssues.value = await adminOrdersApi.pendingLayoutIssues()
+  } catch {
+    issuesError.value = true
+  }
+})
 
 onMounted(async () => {
   try {
@@ -196,6 +213,11 @@ const hasOrders = computed(() => (orderStatsData.value?.total ?? 0) > 0)
   align-self: flex-end;
   padding-bottom: 4px;
   text-transform: capitalize;
+}
+
+.dashboard__issue-link {
+  display: block;
+  text-decoration: none;
 }
 
 .dashboard__divider {
