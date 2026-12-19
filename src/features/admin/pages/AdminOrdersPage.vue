@@ -83,9 +83,12 @@
 
           <!-- Status -->
           <template #[`item.status`]="{ item }">
-            <v-chip :color="STATUS_COLORS[item.status]" size="small" variant="tonal" label>
-              {{ STATUS_LABELS[item.status] }}
-            </v-chip>
+            <div class="ao-table__status">
+              <v-chip :color="ORDER_STATUS_COLORS[item.status]" size="small" variant="tonal" label>
+                {{ ORDER_STATUS_LABELS[item.status] }}
+              </v-chip>
+              <v-chip v-if="item.archivedAt" size="small" variant="tonal" label>В архиве</v-chip>
+            </div>
           </template>
 
           <!-- totalPrice -->
@@ -137,45 +140,19 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAdminOrdersStore } from '../stores/orders.store'
 import type { AdminOrderListItem, AdminOrderStatus } from '@/shared/api/admin/orders.api'
+import {
+  ADMIN_ORDER_STATUS_FILTERS,
+  ORDER_STATUS_COLORS,
+  ORDER_STATUS_LABELS,
+} from '@/features/order-builder/constants/order-status.constants'
 
 const store = useAdminOrdersStore()
 const router = useRouter()
 
-// ── Labels ───────────────────────────────────────────────────────────────────
-
-const STATUS_LABELS: Record<AdminOrderStatus, string> = {
-  DRAFT: 'Черновик',
-  SUBMITTED: 'Оформлен',
-  PAYMENT_PENDING: 'Ожидает оплаты',
-  PAYMENT_FAILED: 'Ошибка оплаты',
-  PAID: 'Оплачен',
-  IN_DESIGN: 'В дизайне',
-  DESIGN_REVIEW: 'На проверке',
-  APPROVED: 'Утверждён',
-  PRINTING: 'В печати',
-  SHIPPED: 'Отправлен',
-  DELIVERED: 'Доставлен',
-  CANCELLED: 'Отменён',
-}
-
-const STATUS_COLORS: Record<AdminOrderStatus, string> = {
-  DRAFT: 'default',
-  SUBMITTED: 'info',
-  PAYMENT_PENDING: 'warning',
-  PAYMENT_FAILED: 'error',
-  PAID: 'success',
-  IN_DESIGN: 'info',
-  DESIGN_REVIEW: 'warning',
-  APPROVED: 'success',
-  PRINTING: 'info',
-  SHIPPED: 'info',
-  DELIVERED: 'success',
-  CANCELLED: 'error',
-}
-
-const STATUS_FILTER_OPTIONS = (Object.keys(STATUS_LABELS) as AdminOrderStatus[])
-  .filter((status) => status !== 'DRAFT')
-  .map((status) => ({ value: status, title: STATUS_LABELS[status] }))
+const STATUS_FILTER_OPTIONS = ADMIN_ORDER_STATUS_FILTERS.map((status) => ({
+  value: status,
+  title: status === 'DRAFT' ? 'Возвращён в черновики' : ORDER_STATUS_LABELS[status],
+}))
 
 // ── Table options ────────────────────────────────────────────────────────────
 
@@ -311,6 +288,12 @@ function pluralize(n: number, one: string, few: string, many: string): string {
   letter-spacing: $letter-spacing-heading;
   color: $text-primary;
   margin: 0;
+}
+
+.ao-table__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-1;
 }
 
 .ao-page__toolbar {

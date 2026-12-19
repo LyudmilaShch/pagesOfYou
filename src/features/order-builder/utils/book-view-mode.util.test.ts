@@ -7,12 +7,9 @@ import {
 } from './book-view-mode.util.ts'
 
 describe('resolveBookPageMode', () => {
-  it('opens a phone and a tablet portrait on one page', () => {
+  it('opens a phone on one page and a tablet on the full spread', () => {
     assert.equal(resolveBookPageMode(true, false, null), true)
-    assert.equal(resolveBookPageMode(false, true, null), true)
-  })
-
-  it('opens a tablet landscape on the full spread', () => {
+    assert.equal(resolveBookPageMode(false, true, null), false)
     assert.equal(resolveBookPageMode(false, false, null), false)
   })
 

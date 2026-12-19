@@ -45,13 +45,16 @@ enum OrderStatus {
   /// Оплата подтверждена
   PAID
 
-  /// Передан дизайнеру в работу
+  /// Макет готов. Только заказы «только макет» (fulfillment = LAYOUT)
+  READY
+
+  /// Устарело: в интерфейсе не выбирается, миграция переводит такие заказы в PAID
   IN_DESIGN
 
-  /// Дизайнер отправил макет пользователю на проверку
+  /// Устарело: в интерфейсе не выбирается, миграция переводит такие заказы в PAID
   DESIGN_REVIEW
 
-  /// Пользователь утвердил макет
+  /// Устарело: в интерфейсе не выбирается, миграция переводит такие заказы в PAID
   APPROVED
 
   /// Отправлен в типографию
@@ -95,9 +98,9 @@ enum QuestionType {
 
 /// Маркетинговый бейдж на карточке типа журнала
 enum BadgeType {
-  TOP // Топ продаж
+  TOP // Хит продаж
   NEW // Новинка
-  SALE // Скидка
+  SALE // Акция
   POPULAR // Популярный
   LIMITED // Ограниченная серия
 }
@@ -307,6 +310,38 @@ model MagazineType {
 
   /// Произвольный текст бейджа. Если задан — используется вместо стандартного текста типа.
   badgeText String? @db.VarChar(50)
+
+  /// Прежняя общая стоимость макета и печати.
+  oldPrintPrice Decimal? @db.Decimal(10, 2)
+
+  /// Срок изготовления печатного журнала, короткая строка («3–4 дня»). Пусто — строка скрыта.
+  printLeadTime String? @db.VarChar(80)
+  /// Срок электронного журнала («1–2 дня»).
+  layoutLeadTime String? @db.VarChar(80)
+
+  /// Формат печатного варианта («A4», «Печатный»).
+  printFormat String? @db.VarChar(80)
+  /// Формат электронного варианта («PDF»).
+  layoutFormat String? @db.VarChar(80)
+
+  /// Материал печати («Мелованная бумага»). У макета обычно пусто.
+  printMaterial String? @db.VarChar(120)
+  layoutMaterial String? @db.VarChar(120)
+
+  /// Короткое описание варианта «С печатью» в модалке шага 1.
+  printVariantDescription String? @db.VarChar(300)
+  /// Короткое описание варианта «Без печати».
+  layoutVariantDescription String? @db.VarChar(300)
+
+  /// Подсказка «Доставка от … ₽» на печатном варианте. Не калькулятор доставки.
+  deliveryPriceFrom Decimal? @db.Decimal(10, 2)
+  /// Плашка на электронном варианте, например «Бесплатно». Пусто — плашка скрыта.
+  layoutDeliveryNote String? @db.VarChar(40)
+
+  /// Текст блока «Как рассчитывается цена?» на шаге 1.
+  priceExplanation String? @db.Text
+  /// Дополнительный абзац за кнопкой «Подробнее». Пусто — кнопки нет.
+  priceExplanationDetails String? @db.Text
 
   seoTitle       String?
   seoDescription String? @db.Text
@@ -816,6 +851,11 @@ model Order {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
+  /// Поставлено фоновой очисткой, когда оформленный заказ старше года: внутренние страницы,
+  /// ответы и файлы удалены. Остаются сама строка и слот COVER (с его фото), чтобы карточка
+  /// в кабинете и админке по-прежнему показывала обложку.
+  archivedAt DateTime?
+
   // Relations
   user          User           @relation(fields: [userId], references: [id])
   magazineType  MagazineType   @relation(fields: [magazineTypeId], references: [id])
@@ -829,8 +869,10 @@ model Order {
 
   @@index([userId, status])
   @@index([status, createdAt])
+  @@index([status, updatedAt])
   @@index([userId, deletedAt])
   @@index([deletedAt])
+  @@index([archivedAt])
   @@map("orders")
 }
 
@@ -1106,4 +1148,10 @@ model AiUsageCounter {
   @@unique([subjectKey, day])
   @@index([day])
   @@map("ai_usage_counters")
+}
+
+model PendingStorageDelete {
+  key String @id
+
+  @@map("pending_storage_deletes")
 }

@@ -9,8 +9,6 @@ import { resolveAssetUrl } from '@/shared/config/assets'
 import { http } from '@/shared/api/http'
 import type { BackendResponse } from '@/types/api.types'
 import type { MagazineType } from '../types/magazine-type'
-import type { AdminPhotoFrame } from '@/shared/api/admin/photo-frames.api'
-import type { AdminCustomPhotoMask } from '@/shared/api/admin/custom-photo-masks.api'
 import type { Question } from '../types/question.types'
 
 interface CatalogMagazineType {
@@ -30,6 +28,18 @@ interface CatalogMagazineType {
   printPricePerExtraSpread: string | null
   badgeType: string | null
   badgeText: string | null
+  tags?: string[] | null
+  oldPrintPrice: string | null
+  printLeadTime: string | null
+  layoutLeadTime: string | null
+  printFormat: string | null
+  layoutFormat: string | null
+  printMaterial: string | null
+  layoutMaterial: string | null
+  printVariantDescription: string | null
+  layoutVariantDescription: string | null
+  deliveryPriceFrom: string | null
+  layoutDeliveryNote: string | null
   sortOrder: number
   seoTitle: string | null
   seoDescription: string | null
@@ -55,6 +65,18 @@ function toDomain(item: CatalogMagazineType): MagazineType {
     printPricePerExtraSpread: toNum(item.printPricePerExtraSpread),
     badgeType: item.badgeType as MagazineType['badgeType'],
     badgeText: item.badgeText,
+    tags: item.tags ?? [],
+    oldPrintPrice: toNum(item.oldPrintPrice),
+    printLeadTime: item.printLeadTime,
+    layoutLeadTime: item.layoutLeadTime,
+    printFormat: item.printFormat,
+    layoutFormat: item.layoutFormat,
+    printMaterial: item.printMaterial,
+    layoutMaterial: item.layoutMaterial,
+    printVariantDescription: item.printVariantDescription,
+    layoutVariantDescription: item.layoutVariantDescription,
+    deliveryPriceFrom: toNum(item.deliveryPriceFrom),
+    layoutDeliveryNote: item.layoutDeliveryNote,
     sortOrder: item.sortOrder,
   }
 }
@@ -96,24 +118,6 @@ export const catalogApi = {
           }
         : null,
     }))
-  },
-
-  /** Read-only reflection of the admin photo frame library — used by the customer-facing
-   * advanced page editor, which has no admin session. */
-  async getPhotoFrames(): Promise<AdminPhotoFrame[]> {
-    const { data } = await http.get<BackendResponse<AdminPhotoFrame[]>>('/catalog/photo-frames')
-    return data.data.map((item) => ({
-      ...item,
-      imageUrl: resolveAssetUrl(item.imageUrl) ?? item.imageUrl,
-    }))
-  },
-
-  /** Read-only reflection of the admin custom photo mask library — same reasoning as above. */
-  async getCustomPhotoMasks(): Promise<AdminCustomPhotoMask[]> {
-    const { data } = await http.get<BackendResponse<AdminCustomPhotoMask[]>>(
-      '/catalog/custom-photo-masks',
-    )
-    return data.data
   },
 
   /** All questions of the magazine type — a question's wizard-step placement is derived on the

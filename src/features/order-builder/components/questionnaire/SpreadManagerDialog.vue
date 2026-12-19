@@ -252,8 +252,8 @@ const addPriceNote = computed(() =>
 )
 
 // The admin-given template name, not an ordinal position — a spread's number already shifts as
-// others are added/removed/reordered, so it was never a stable label anyway. Same convention as
-// JournalStructurePanel.vue's own templateLabel for a SPLIT_PAGES spread (two templates at once).
+// others are added/removed/reordered, so it was never a stable label anyway. A SPLIT_PAGES
+// spread shows both template names at once.
 function templateLabel(page: JournalPage): string {
   return page.layoutMode === 'SPLIT_PAGES'
     ? `${page.magazinePage.name} + ${page.rightMagazinePage?.name ?? '—'}`
@@ -723,8 +723,7 @@ function handleDone(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Template picker + add-spread — own independent instance of JournalTemplatePickerDialog, same
-// reasoning as JournalStructurePanel.vue's own separate one (see that component): each place that
+// Template picker + add-spread — own independent instance of JournalTemplatePickerDialog: each place that
 // offers template picking manages its own local dialog state rather than sharing one across
 // components. QuestionnaireBook.vue keeps its own, narrower copy (its frame's own "Сменить
 // шаблон" button, for the currently-VIEWED page only) — this one additionally drives the

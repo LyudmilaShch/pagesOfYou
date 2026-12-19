@@ -1,5 +1,8 @@
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
-import type { JournalSpreadLayout, JournalSlotType } from '../constants/journal.constants'
+import type {
+  JournalSpreadLayout,
+  JournalSlotType,
+} from '../constants/journal.constants'
 import type { OrderStatus } from '../constants/order-status.constants'
 
 export type PlaceholderValueType = 'TEXT' | 'PHOTO' | 'DATE'
@@ -157,10 +160,16 @@ export interface QuestionAnswerInput {
 export interface OrderSummary {
   id: string
   status: OrderStatus
+  /** «Только макет» или «С печатью». Пусто, если заказ оформили до появления выбора. */
+  fulfillment: OrderFulfillment | null
   totalPrice: string | null
   createdAt: string
   submittedAt: string | null
   updatedAt: string
+  /** Set once the year is over and only the cover is left. */
+  archivedAt: string | null
+  /** When draft files or the placed order's files are removed. Null for an archived order. */
+  availableUntil: string | null
   magazineType: {
     id: string
     name: string
