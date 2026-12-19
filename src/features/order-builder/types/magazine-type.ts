@@ -28,7 +28,7 @@ export interface MagazineType {
   badgeText: string | null
   /** Короткие плашки в модалке шага 1 */
   tags: string[]
-  /** Старая цена печати — перечёркивается, если выше printPrice */
+  /** Прежняя общая стоимость макета и печати */
   oldPrintPrice: number | null
   printLeadTime: string | null
   layoutLeadTime: string | null
@@ -42,8 +42,6 @@ export interface MagazineType {
   deliveryPriceFrom: number | null
   /** Плашка электронного варианта, например «Бесплатно» */
   layoutDeliveryNote: string | null
-  priceExplanation: string | null
-  priceExplanationDetails: string | null
   /** Порядок отображения */
   sortOrder?: number
 }

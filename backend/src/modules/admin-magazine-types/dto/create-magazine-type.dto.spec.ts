@@ -33,9 +33,6 @@ describe('magazine type catalog fields', () => {
       layoutVariantDescription: 'Электронный журнал в формате PDF',
       deliveryPriceFrom: 350,
       layoutDeliveryNote: 'Бесплатно',
-      priceExplanation:
-        'Базовая стоимость указана за 20 страниц. Каждая дополнительная страница +150 ₽.',
-      priceExplanationDetails: 'Доставка считается отдельно.',
       tags: [' Красота ', '', 'Стиль'],
     });
 

@@ -1,317 +1,272 @@
 <template>
-  <div
-    class="offers"
-    :class="`offers--${layout}`"
-    :role="layout === 'stack' ? 'group' : undefined"
-    :aria-label="layout === 'stack' ? 'Стоимость' : undefined"
-  >
+  <div class="offers" :class="{ 'offers--detailed': detailed }">
+    <p v-if="detailed && pages" class="offers__pages">
+      <v-icon size="16" aria-hidden="true">mdi-book-open-page-variant-outline</v-icon>
+      <span>В стоимость входит журнал на {{ pages }}, включая обложку</span>
+    </p>
     <section v-for="offer in offers" :key="offer.key" class="offers__item">
       <div class="offers__head">
-        <span v-if="layout === 'stack'" class="offers__icon" aria-hidden="true">
-          <v-icon size="20">{{ offer.icon }}</v-icon>
-        </span>
-        <div class="offers__title-wrap">
-          <p class="offers__title">
-            <v-icon v-if="layout === 'columns'" class="offers__title-icon" size="14" aria-hidden="true">
-              {{ offer.icon }}
-            </v-icon>
-            {{ offer.title }}
-          </p>
-          <p v-if="layout === 'stack' && offer.description" class="offers__description">
-            {{ offer.description }}
-          </p>
-        </div>
+        <h3 class="offers__title">
+          <v-icon size="17" aria-hidden="true">{{ offer.icon }}</v-icon>
+          {{ offer.title }}
+        </h3>
         <div class="offers__prices">
-          <span v-if="offer.oldPrice != null" class="offers__old">{{ formatRub(offer.oldPrice) }}</span>
-          <span class="offers__price">
-            <span v-if="offer.priceFrom" class="offers__from">от</span>
-            {{ formatRub(offer.price) }}
-          </span>
+          <strong>
+            <small v-if="offer.extraSpreadPrice > 0">от </small>{{ formatRub(offer.price) }}
+          </strong>
+          <s v-if="offer.oldPrice != null">{{ formatRub(offer.oldPrice) }}</s>
         </div>
       </div>
-
-      <p v-if="layout === 'columns' && offer.description" class="offers__description">
-        {{ offer.description }}
-      </p>
-
+      <p v-if="detailed && offer.description">{{ offer.description }}</p>
       <ul v-if="offer.lines.length" class="offers__lines">
-        <li v-for="line in offer.lines" :key="line.key" class="offers__line">
-          <v-icon :size="layout === 'stack' ? 16 : 14" aria-hidden="true">{{ line.icon }}</v-icon>
-          <span>{{ line.text }}</span>
+        <li v-for="line in offer.lines" :key="line.key">
+          <v-icon size="15" aria-hidden="true">{{ line.icon }}</v-icon>
+          <span>
+            <template v-if="detailed && labels[line.key]"
+              >{{ labels[line.key] }} — </template
+            >{{ line.text }}
+          </span>
         </li>
       </ul>
-
-      <span v-if="offer.chip" class="offers__chip">{{ offer.chip }}</span>
+      <p v-if="detailed && offer.chip">{{ offer.chip }}</p>
     </section>
+    <details v-if="detailed && (hasPaidSpreads || hasDeliveryFee)" class="offers__calculation">
+      <summary>Как рассчитывается стоимость?</summary>
+      <template v-if="hasPaidSpreads">
+        <p>Доплата за один разворот (2 страницы)</p>
+        <ul>
+          <li v-for="offer in offers" :key="offer.key">
+            <span>{{ offer.title }}</span>
+            <span>{{ offer.extraSpreadPrice > 0 ? `+${formatRub(offer.extraSpreadPrice)}` : 'Без доплаты' }}</span>
+          </li>
+        </ul>
+      </template>
+      <p v-if="hasPrint">Стоимость доставки рассчитывается отдельно при оформлении заказа.</p>
+    </details>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { formatRub } from '../utils/price-copy.util'
-import type { MagazineOffer } from '../utils/magazine-catalog-display.util'
+import {
+  magazineOffers,
+  pageCountLabel,
+} from '../utils/magazine-catalog-display.util'
+import type { MagazineType } from '../types/magazine-type'
 
-withDefaults(
-  defineProps<{
-    offers: MagazineOffer[]
-    layout?: 'columns' | 'stack'
-  }>(),
-  { layout: 'columns' },
-)
+const props = defineProps<{ type: MagazineType; detailed?: boolean }>()
+const offers = computed(() => {
+  const variants = magazineOffers(props.type)
+  if (props.detailed) return variants
+  return variants.map((offer) => ({
+    ...offer,
+    lines: offer.lines.filter((line) => line.key === 'leadTime'),
+  }))
+})
+const pages = computed(() => pageCountLabel(props.type.includedSpreads))
+const hasPaidSpreads = computed(() => offers.value.some((offer) => offer.extraSpreadPrice > 0))
+const hasPrint = computed(() => offers.value.some((offer) => offer.key === 'print'))
+const hasDeliveryFee = computed(() => hasPrint.value && (props.type.deliveryPriceFrom ?? 0) > 0)
+const labels = {
+  leadTime: 'Срок изготовления',
+  format: 'Формат',
+  material: 'Материал',
+  delivery: '',
+}
 </script>
 
 <style scoped lang="scss">
 .offers {
-  &--columns {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: $spacing-3;
-    margin-top: $spacing-2;
-    padding-top: $spacing-3;
-    border-top: 1px solid $border-light;
+  container-type: inline-size;
+  font-size: 13px;
+  line-height: 1.4;
+  color: $text-secondary;
+  overflow-wrap: anywhere;
 
-    &:has(.offers__item:only-child) {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  :where(p, h3, ul) {
+    margin: 0;
   }
 
-  &--stack {
+  &__pages,
+  &__title,
+  li {
     display: flex;
-    flex-direction: column;
-    gap: $spacing-3;
+    align-items: center;
+    gap: 6px;
   }
-}
-
-.offers--stack .offers__item {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-2;
-  padding: $spacing-4;
-  background: $bg-elevated;
-  border: 1px solid $border-light;
-  border-radius: $radius-md;
-}
-
-.offers__head {
-  display: flex;
-  align-items: flex-start;
-  gap: $spacing-2;
-}
-
-.offers--columns .offers__head {
-  flex-direction: column;
-  gap: 2px;
-}
-
-.offers__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: $radius-md;
-  background: $bg-tertiary;
-  color: $text-primary;
-}
-
-.offers__title-wrap {
-  flex: 1;
-  min-width: 0;
-}
-
-.offers__title {
-  display: flex;
-  align-items: center;
-  gap: $spacing-1;
-  margin: 0;
-  font-family: $font-family-body;
-  font-size: $font-size-caption;
-  font-weight: $font-weight-semibold;
-  line-height: $line-height-caption;
-  color: $text-primary;
-}
-
-.offers--stack .offers__title {
-  font-size: $font-size-body-sm;
-}
-
-.offers__title-icon {
-  flex-shrink: 0;
-  color: $text-secondary;
-}
-
-.offers__description {
-  margin: $spacing-1 0 0;
-  font-size: $font-size-caption;
-  line-height: $line-height-caption;
-  color: $text-secondary;
-}
-
-// Tablet and desktop columns are wide enough for a short clamp. Phones stack the
-// variants instead (below) and show the whole sentence.
-@include tablet-up {
-  .offers--columns .offers__description {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-}
-
-// A phone card is ~170px wide. Two columns break «С печатью» and the metadata
-// mid-word, so each variant takes the full card width and wraps on spaces.
-@include mobile-only {
-  .offers--columns {
-    grid-template-columns: minmax(0, 1fr);
-    gap: $spacing-3;
-  }
-
-  .offers--columns .offers__item + .offers__item {
-    padding-top: $spacing-2;
-    border-top: 1px solid $border-light;
-  }
-
-  // Title on its own line: a shared row with the price is narrower than «С печатью».
-  .offers--columns .offers__head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2px;
-  }
-
-  .offers--columns .offers__prices {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: flex-start;
-    gap: $spacing-2;
-    text-align: left;
-  }
-
-  .offers--columns .offers__item {
-    display: flex;
-    flex-direction: column;
-  }
-
-  // Metadata sits under the price. The sentence follows in full, without an ellipsis.
-  .offers--columns .offers__lines {
-    order: 1;
-    gap: 2px;
-    margin-top: 2px;
-  }
-
-  .offers--columns .offers__description {
-    order: 2;
-    display: block;
-    overflow: visible;
-    margin-top: 2px;
-  }
-
-  .offers--columns .offers__chip {
-    order: 3;
-    margin-top: 2px;
-  }
-
-  .offers--columns {
-    margin-top: $spacing-1;
-    padding-top: $spacing-2;
-    gap: $spacing-2;
-  }
-
-  .offers--columns .offers__title,
-  .offers--columns .offers__line,
-  .offers--columns .offers__description,
-  .offers--columns .offers__old,
-  .offers--columns .offers__price {
-    line-height: 1.25;
-  }
-
-  .offers--columns .offers__price {
-    font-size: $font-size-body-sm;
-  }
-}
-
-.offers__prices {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-
-.offers--stack .offers__prices {
-  align-items: flex-end;
-  margin-left: auto;
-  text-align: right;
-}
-
-.offers__old {
-  font-size: $font-size-caption;
-  font-variant-numeric: tabular-nums;
-  color: $text-muted;
-  text-decoration: line-through;
-}
-
-.offers__price {
-  font-size: $font-size-body-sm;
-  font-weight: $font-weight-semibold;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-  color: $accent;
-}
-
-.offers--stack .offers__price {
-  font-size: $font-size-body;
-}
-
-.offers__from {
-  margin-right: 2px;
-  font-size: $font-size-caption;
-  font-weight: $font-weight-medium;
-  color: $text-secondary;
-}
-
-.offers__lines {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: $spacing-1 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.offers--stack .offers__lines {
-  gap: $spacing-1;
-  margin-top: $spacing-1;
-}
-
-.offers__line {
-  display: flex;
-  align-items: flex-start;
-  gap: $spacing-1;
-  min-width: 0;
-  font-size: $font-size-caption;
-  line-height: $line-height-caption;
-  color: $text-secondary;
 
   .v-icon {
     flex-shrink: 0;
-    margin-top: 1px;
-    color: $text-muted;
   }
 
-  span {
-    min-width: 0;
+  &__pages {
+    margin-top: 6px;
+    font-size: $font-size-caption;
   }
-}
 
-.offers__chip {
-  align-self: flex-start;
-  margin-top: $spacing-1;
-  padding: 2px $spacing-2;
-  border-radius: 9999px;
-  background: rgba(var(--v-theme-success), 0.16);
-  color: rgb(var(--v-theme-success));
-  font-size: $font-size-caption;
-  font-weight: $font-weight-semibold;
-  line-height: $line-height-caption;
+  &__item {
+    display: grid;
+    gap: 6px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid $border-light;
+  }
+
+  &__head,
+  &__prices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+
+  &__head {
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  &__title {
+    font: inherit;
+    font-weight: $font-weight-semibold;
+    color: $text-primary;
+  }
+
+  strong {
+    color: $accent-deep;
+    font-size: var(--primary-price, 18px);
+    font-weight: $font-weight-bold;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .offers__item + .offers__item strong {
+    color: $text-primary;
+    font-size: var(--secondary-price, 15px);
+    font-weight: $font-weight-semibold;
+  }
+
+  small {
+    font-size: 13px;
+    font-weight: $font-weight-medium;
+  }
+  s {
+    font-size: 12px;
+  }
+
+  &__prices {
+    max-width: 100%;
+    gap: 2px 5px;
+  }
+
+  &__lines {
+    display: grid;
+    gap: 4px;
+    list-style: none;
+    padding: 0;
+  }
+
+  li {
+    align-items: flex-start;
+  }
+  li .v-icon {
+    margin-top: 2px;
+  }
+
+  @container (max-width: 235px) {
+    .offers__head {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .offers__item {
+      margin-top: 8px;
+      padding-top: 8px;
+    }
+    .offers__lines,
+    .offers__pages {
+      font-size: 12px;
+    }
+  }
+
+  @include mobile-only {
+    &:not(.offers--detailed) {
+      font-size: 12px;
+
+      --primary-price: 16px;
+      --secondary-price: 14px;
+      small, s, .offers__lines { font-size: 11px; }
+    }
+  }
+
+  @container (max-width: 125px) {
+    .offers__prices {
+      gap: 2px 3px;
+      --primary-price: 15px;
+      --secondary-price: 13px;
+    }
+  }
+
+  @media (min-width: 1080px) {
+    &:not(.offers--detailed) {
+      font-size: 12px;
+      --primary-price: 17px;
+      --secondary-price: 15px;
+
+      .offers__item {
+        margin-top: 7px;
+        padding-top: 7px;
+        gap: 2px;
+      }
+
+      small, s { font-size: 11px; }
+    }
+  }
+
+  &--detailed {
+    --primary-price: 20px;
+    --secondary-price: 17px;
+    font-size: 14px;
+
+    .offers__item {
+      padding: 14px;
+      gap: 8px;
+      border: 1px solid $border-light;
+      border-radius: $radius-md;
+      background: $bg-elevated;
+    }
+
+    .offers__title {
+      font-size: 15px;
+    }
+    .offers__pages {
+      font-size: 14px;
+      color: $text-primary;
+    }
+  }
+
+  &__calculation {
+    margin-top: 12px;
+    padding: 0 14px;
+    border-radius: $radius-md;
+    background: $bg-tertiary;
+
+    summary {
+      padding-block: 12px;
+      color: $text-primary;
+      font-weight: $font-weight-semibold;
+      cursor: pointer;
+    }
+
+    p, ul { padding-bottom: 12px; }
+    ul { padding-left: 0; }
+    li {
+      justify-content: space-between;
+      color: $text-primary;
+      padding-block: 2px;
+    }
+    li span:last-child {
+      white-space: nowrap;
+      font-weight: $font-weight-semibold;
+    }
+  }
 }
 </style>

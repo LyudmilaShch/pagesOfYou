@@ -2,14 +2,18 @@
   <article
     class="magazine-card"
     :class="{ 'magazine-card--selected': isSelected }"
-    role="radio"
-    :aria-checked="isSelected"
-    :aria-label="type.name"
-    tabindex="0"
-    @click="$emit('select', type)"
-    @keydown.enter.prevent="$emit('select', type)"
-    @keydown.space.prevent="$emit('select', type)"
   >
+    <input
+      class="magazine-card__select"
+      type="radio"
+      name="magazine-type"
+      :value="type.id"
+      :checked="isSelected"
+      :aria-label="type.name"
+      :aria-describedby="`offers-${type.id}`"
+      @change="$emit('select', type)"
+      @keydown.enter.prevent="$emit('select', type)"
+    />
     <!-- Cover image (3:4 ratio) -->
     <div class="magazine-card__cover">
       <img
@@ -33,7 +37,6 @@
           :class="[
             'magazine-card__type-badge',
             `magazine-card__type-badge--${badge.tone}`,
-            `magazine-card__type-badge--${badge.placement}`,
           ]"
         >
           <v-icon size="14" aria-hidden="true">{{ badge.icon }}</v-icon>
@@ -46,10 +49,9 @@
         <div
           v-if="isSelected"
           class="magazine-card__sel-badge"
-          :class="badge?.placement === 'right' ? 'magazine-card__sel-badge--left' : 'magazine-card__sel-badge--right'"
           aria-hidden="true"
         >
-          <v-icon size="16" color="white">mdi-check</v-icon>
+          <v-icon size="16" style="color: white">mdi-check</v-icon>
         </div>
       </transition>
     </div>
@@ -57,8 +59,17 @@
     <!-- Text -->
     <div class="magazine-card__body">
       <h3 class="magazine-card__name">{{ type.name }}</h3>
-      <p v-if="type.description" class="magazine-card__description">{{ type.description }}</p>
-      <MagazineOffers v-if="offers.length" :offers="offers" layout="columns" />
+      <MagazineOffers :id="`offers-${type.id}`" :type="type" />
+      <button
+        type="button"
+        class="magazine-card__more"
+        aria-haspopup="dialog"
+        :aria-label="`Подробнее о журнале «${type.name}»`"
+        @click="$emit('details', type)"
+      >
+        Подробнее
+        <v-icon size="16" aria-hidden="true">mdi-chevron-right</v-icon>
+      </button>
     </div>
   </article>
 </template>
@@ -67,7 +78,7 @@
 import { computed } from 'vue'
 import { resolveAssetUrl } from '@/shared/config/assets'
 import type { MagazineType } from '../types/magazine-type'
-import { magazineBadge, magazineOffers } from '../utils/magazine-catalog-display.util'
+import { magazineBadge } from '../utils/magazine-catalog-display.util'
 import MagazineOffers from './MagazineOffers.vue'
 
 interface Props {
@@ -76,15 +87,19 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), { isSelected: false })
-defineEmits<{ select: [type: MagazineType] }>()
+defineEmits<{
+  select: [type: MagazineType]
+  details: [type: MagazineType]
+}>()
 
 const coverImageUrl = computed(() => resolveAssetUrl(props.type.image))
 const badge = computed(() => magazineBadge(props.type))
-const offers = computed(() => magazineOffers(props.type))
+
 </script>
 
 <style scoped lang="scss">
 .magazine-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: $bg-elevated;
@@ -109,20 +124,28 @@ const offers = computed(() => magazineOffers(props.type))
     }
   }
 
-  // Focus
-  &:focus-visible {
+  &__select {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  &:has(&__select:focus-visible) {
     @include focus-ring;
   }
 
   // Selected
   &--selected {
-    border-color: $black;
-    border-width: 2px;
-    box-shadow: $shadow-md;
+    border-color: $accent-deep;
+    box-shadow: inset 0 0 0 1px $accent-deep;
 
     @media (hover: hover) {
       &:hover {
-        border-color: $black;
+        border-color: $accent-deep;
       }
     }
 
@@ -141,14 +164,6 @@ const offers = computed(() => magazineOffers(props.type))
     background-color: $bg-tertiary;
     border-radius: $radius-md $radius-md 0 0;
 
-    // Phone cards are a narrow column. A full-width 3:4 cover is ~230px and pushes
-    // «Без печати» under the sticky bar, so the frame stays 3:4 but narrower.
-    @include mobile-only {
-      width: 100px;
-      max-width: calc(100% - #{$spacing-4});
-      margin: $spacing-2 auto 0;
-      border-radius: $radius-md;
-    }
   }
 
   &__image {
@@ -171,15 +186,16 @@ const offers = computed(() => magazineOffers(props.type))
     }
   }
 
-  // Compact pill over the cover. Promo sits top-left, bestseller top-right.
   &__type-badge {
     position: absolute;
+    left: $spacing-3;
     top: $spacing-3;
     display: inline-flex;
     align-items: center;
     gap: $spacing-1;
     z-index: 1;
-    max-width: calc(100% - #{$spacing-12} - #{$spacing-2});
+    max-width: calc(100% - 60px);
+    overflow-wrap: anywhere;
     padding: $spacing-1 $spacing-3 $spacing-1 $spacing-2;
     border-radius: 9999px;
     font-family: $font-family-body;
@@ -188,13 +204,6 @@ const offers = computed(() => magazineOffers(props.type))
     line-height: $line-height-caption;
     box-shadow: $shadow-sm;
 
-    &--left {
-      left: $spacing-3;
-    }
-
-    &--right {
-      right: $spacing-3;
-    }
 
     // «Акция» — brand pink, white type.
     &--promo {
@@ -204,7 +213,7 @@ const offers = computed(() => magazineOffers(props.type))
 
     // «Хит продаж» — closest warm fill in the theme (warning tinted over the card).
     &--hit {
-      background: rgba(var(--v-theme-warning), 0.22);
+      background: #ffe4b9;
       color: $text-primary;
     }
 
@@ -220,40 +229,28 @@ const offers = computed(() => magazineOffers(props.type))
 
     @include mobile-only {
       top: $spacing-1;
-      max-width: calc(100% - #{$spacing-2});
+      left: $spacing-1;
       padding: 2px $spacing-2 2px $spacing-1;
-
-      &--left {
-        left: $spacing-1;
-      }
-
-      &--right {
-        right: $spacing-1;
-      }
     }
   }
 
-  // ── Selected checkmark. Opposite corner from a right-hand marketing pill. ──
   &__sel-badge {
     position: absolute;
+    right: $spacing-3;
     top: $spacing-3;
     z-index: 2;
     width: 28px;
     height: 28px;
     border-radius: 50%;
-    background: $black;
+    background: $accent-deep;
+    @include mobile-only {
+      top: $spacing-1;
+      right: $spacing-1;
+    }
     display: flex;
     align-items: center;
     justify-content: center;
     box-shadow: $shadow-sm;
-
-    &--right {
-      right: $spacing-3;
-    }
-
-    &--left {
-      left: $spacing-3;
-    }
   }
 
   // ── Text ───────────────────────────────────────────────────────────────────
@@ -265,7 +262,7 @@ const offers = computed(() => magazineOffers(props.type))
     flex: 1;
 
     @include mobile-only {
-      padding: $spacing-2 $spacing-2 $spacing-1;
+      padding: 12px clamp(6px, 5vw - 10px, 10px);
       gap: 2px;
     }
 
@@ -278,45 +275,55 @@ const offers = computed(() => magazineOffers(props.type))
     }
   }
 
+  &__more {
+    position: relative;
+    z-index: 4;
+    cursor: pointer;
+    min-height: 40px;
+    background: transparent;
+    border: 0;
+    &:focus-visible { @include focus-ring; }
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: auto;
+    padding-top: 6px;
+    font-size: 13px;
+    font-weight: $font-weight-semibold;
+    color: $accent-deep;
+
+    @include mobile-only { font-size: 12px; }
+  }
+
   &__name {
+    overflow-wrap: anywhere;
     font-family: $font-family-display;
     font-size: $font-size-body;
-    font-weight: $font-weight-medium;
+    font-weight: $font-weight-semibold;
     line-height: $line-height-subheading;
     letter-spacing: $letter-spacing-subheading;
     color: $text-primary;
     margin: 0;
 
     @include mobile-only {
-      font-size: $font-size-body-sm;
-      line-height: 1.15;
+      font-family: $font-family-body;
+      font-size: 14px;
+      line-height: 1.25;
     }
 
     @include tablet-only {
       font-size: 15px;
     }
   }
+}
 
-  &__description {
-    font-family: $font-family-body;
-    font-size: $font-size-caption;
-    font-weight: $font-weight-regular;
-    line-height: $line-height-body-sm;
-    color: $text-muted;
-    margin: 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+@media (min-width: 1080px) {
+  .magazine-card__body {
+    padding: 14px 10px 8px;
+  }
 
-    @include tablet-only {
-      -webkit-line-clamp: 2;
-    }
-
-    @include mobile-only {
-      -webkit-line-clamp: 1;
-      line-height: 1.3;
-    }
+  .magazine-card__more {
+    min-height: 36px;
   }
 }
 

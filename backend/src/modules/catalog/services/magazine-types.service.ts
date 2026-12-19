@@ -33,8 +33,6 @@ const PUBLIC_SELECT = {
   layoutVariantDescription: true,
   deliveryPriceFrom: true,
   layoutDeliveryNote: true,
-  priceExplanation: true,
-  priceExplanationDetails: true,
   sortOrder: true,
   seoTitle: true,
   seoDescription: true,

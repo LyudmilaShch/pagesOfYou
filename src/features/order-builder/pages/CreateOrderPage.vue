@@ -1,5 +1,5 @@
 <template>
-  <div class="create-order">
+  <div class="create-order" :class="{ 'create-order--short-catalog': store.magazineTypes.length <= 2 }">
 
     <!-- ── Top navigation bar ─────────────────────────────────────────────── -->
     <header class="create-order__topbar">
@@ -47,10 +47,9 @@
 
         <!-- Section heading -->
         <header class="create-order__intro">
-          <p class="create-order__eyebrow text-caption text-secondary">Шаг 1 из 5 — Журнал</p>
           <h1 class="create-order__title text-h2">Выберите журнал</h1>
           <p class="create-order__subtitle text-body-lg text-secondary">
-            Для кого вы хотите создать особенный журнал?
+            Нажмите на обложку, чтобы выбрать журнал.
           </p>
         </header>
 
@@ -109,16 +108,18 @@
             :key="type.id"
             :type="type"
             :is-selected="store.selectedMagazineType?.id === type.id"
-            @select="onSelectType"
+            @select="store.selectMagazineType"
+            @details="detailsType = $event"
           />
         </div>
       </div>
     </main>
 
     <MagazineTypeDetailsModal
-      :open="detailsOpen"
-      :type="store.selectedMagazineType"
-      @close="detailsOpen = false"
+      :open="detailsType !== null"
+      :type="detailsType"
+      @close="detailsType = null"
+      @continue="continueFromDetails"
     />
 
     <!-- ── Bottom action bar ──────────────────────────────────────────────── -->
@@ -268,12 +269,15 @@ function goToStep(step: number): void {
 }
 
 const checkingDrafts = ref(true)
-const detailsOpen = ref(false)
+const detailsType = ref<MagazineType | null>(null)
 
-function onSelectType(type: MagazineType): void {
-  store.selectMagazineType(type)
-  detailsOpen.value = true
+function continueFromDetails(): void {
+  if (!detailsType.value) return
+  store.selectMagazineType(detailsType.value)
+  detailsType.value = null
+  void handleNext()
 }
+
 /** Set only by «Начать новый». The footer «Продолжить» then creates another journal.
  * Without this flag, that button reopens the journal already started for the selected type. */
 const startingNew = ref(false)
@@ -819,8 +823,7 @@ async function handleNext(): Promise<void> {
 
   @include mobile-only {
     padding-top: $spacing-3;
-    // Fixed bar is about 80px. Extra room so the last, taller card can scroll fully above it.
-    padding-bottom: calc(184px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
   }
 
   @include tablet-only {
@@ -835,26 +838,36 @@ async function handleNext(): Promise<void> {
   margin-inline: auto;
 }
 
+@media (min-width: 1080px) {
+  .create-order__main { padding-block: 16px; }
+
+  .create-order--short-catalog {
+    .create-order__intro {
+      text-align: center;
+    }
+
+    .create-order__subtitle {
+      margin-inline: auto;
+    }
+
+    .create-order__grid {
+      justify-content: center;
+    }
+  }
+}
+
 // ── Intro ─────────────────────────────────────────────────────────────────────
 .create-order__intro {
-  margin-bottom: $spacing-16;
+  margin-bottom: $spacing-8;
+
+  @media (min-width: 1080px) { margin-bottom: 16px; }
 
   @include mobile-only {
-    margin-bottom: $spacing-2;
+    margin-bottom: $spacing-4;
   }
 
   @include tablet-only {
     margin-bottom: $spacing-4;
-  }
-}
-
-// Superseded by .create-order__stepper on mobile — redundant with it once that's shown (both say
-// "step 1 of 5"), same reasoning as QuestionnairePage.vue's own eyebrow removal.
-.create-order__eyebrow {
-  margin-bottom: $spacing-2;
-
-  @include mobile-only {
-    margin-bottom: 0;
   }
 }
 
@@ -879,7 +892,7 @@ async function handleNext(): Promise<void> {
 }
 
 .create-order__subtitle {
-  max-width: 480px;
+  max-width: 680px;
   margin: 0;
 
   @include mobile-only {
@@ -893,29 +906,16 @@ async function handleNext(): Promise<void> {
 // ── Grid ──────────────────────────────────────────────────────────────────────
 .create-order__grid {
   display: grid;
-  // Phone: two-by-two, same content as the wider cards. Tracks stay equal and don't stretch
-  // a short catalog across the whole row on desktop.
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: $spacing-3;
 
-  // Columns match the 3:4 cover, so the card hugs the photo instead of
-  // stretching across the row. Tracks start at the same left edge as the heading.
-  @include tablet-portrait {
-    grid-template-columns: repeat(2, min(280px, calc(34dvh * 3 / 4)));
-    justify-content: start;
-    gap: $spacing-4;
+  @include tablet-up {
+    grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
+    gap: 20px;
   }
 
-  @include tablet-landscape {
-    grid-template-columns: repeat(3, clamp(148px, calc((100dvh - 500px) * 0.7), 188px));
-    justify-content: start;
-    gap: $spacing-4;
-  }
-
-  @include desktop-up {
-    grid-template-columns: repeat(auto-fill, 260px);
-    justify-content: start;
-    gap: $spacing-6;
+  @media (min-width: 1080px) {
+    grid-template-columns: repeat(auto-fit, 268px);
   }
 }
 
@@ -980,6 +980,13 @@ async function handleNext(): Promise<void> {
   min-width: 180px;
   letter-spacing: $letter-spacing-button;
   text-transform: none;
+}
+
+@media (max-width: 359px) {
+  .create-order__btn-back, .create-order__btn-next {
+    min-width: 0;
+    padding-inline: 12px;
+  }
 }
 
 @include touch-from-tablet {

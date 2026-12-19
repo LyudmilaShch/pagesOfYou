@@ -42,8 +42,6 @@ interface CatalogMagazineType {
   layoutVariantDescription: string | null
   deliveryPriceFrom: string | null
   layoutDeliveryNote: string | null
-  priceExplanation: string | null
-  priceExplanationDetails: string | null
   sortOrder: number
   seoTitle: string | null
   seoDescription: string | null
@@ -81,8 +79,6 @@ function toDomain(item: CatalogMagazineType): MagazineType {
     layoutVariantDescription: item.layoutVariantDescription,
     deliveryPriceFrom: toNum(item.deliveryPriceFrom),
     layoutDeliveryNote: item.layoutDeliveryNote,
-    priceExplanation: item.priceExplanation,
-    priceExplanationDetails: item.priceExplanationDetails,
     sortOrder: item.sortOrder,
   }
 }

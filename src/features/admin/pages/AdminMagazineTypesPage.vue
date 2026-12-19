@@ -325,7 +325,7 @@
                   min="0"
                   step="100"
                   placeholder="7900"
-                  hint="Если задана — отображается перечеркнутой"
+                  hint="Прежняя цена PDF будет зачёркнута, если она выше текущей."
                   :rules="[minNum(0)]"
                   prepend-inner-icon="mdi-currency-rub"
                   hide-details="auto"
@@ -336,7 +336,7 @@
                   :items="BADGE_OPTIONS"
                   item-value="value"
                   item-title="title"
-                  label="Тип бейджа"
+                  label="Метка на обложке"
                   variant="outlined"
                   density="comfortable"
                   clearable
@@ -348,11 +348,11 @@
               <!-- Badge text -->
               <v-text-field
                 v-model="form.badgeText"
-                label="Текст бейджа"
+                label="Свой текст метки"
                 variant="outlined"
                 density="comfortable"
                 placeholder="Хит сезона, -20%, Лучшая цена…"
-                hint="Если не заполнено — используется стандартный текст типа"
+                hint="Оставьте поле пустым, чтобы использовать название метки."
                 :disabled="!form.badgeType"
                 maxlength="50"
                 counter="50"
@@ -495,7 +495,7 @@ const headers = [
   { title: 'Slug', key: 'slug', sortable: false },
   { title: 'Цена', key: 'basePrice', sortable: true, width: 110 },
   { title: 'Старая цена', key: 'oldPrice', sortable: false, width: 110 },
-  { title: 'Бейдж', key: 'badgeType', sortable: false, width: 130 },
+  { title: 'Метка', key: 'badgeType', sortable: false, width: 130 },
   { title: 'Активен', key: 'isActive', sortable: false, width: 110 },
   { title: 'Доступность', key: 'isAvailableToCustomers', sortable: false, width: 160 },
   { title: 'Порядок', key: 'sortOrder', sortable: true, width: 90 },
@@ -507,7 +507,7 @@ const BADGE_OPTIONS: { value: BadgeType; title: string }[] = [
   { value: 'TOP', title: 'Хит продаж' },
   { value: 'NEW', title: 'Новинка' },
   { value: 'SALE', title: 'Акция' },
-  { value: 'POPULAR', title: 'Популярный' },
+  { value: 'POPULAR', title: 'Часто выбирают' },
   { value: 'LIMITED', title: 'Ограниченная серия' },
 ]
 

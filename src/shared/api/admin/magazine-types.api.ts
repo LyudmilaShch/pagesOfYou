@@ -35,8 +35,6 @@ export interface AdminMagazineType {
   layoutVariantDescription: string | null
   deliveryPriceFrom: string | null
   layoutDeliveryNote: string | null
-  priceExplanation: string | null
-  priceExplanationDetails: string | null
   isActive: boolean
   sortOrder: number
   seoTitle: string | null
@@ -93,8 +91,6 @@ export interface CreateMagazineTypePayload {
   layoutVariantDescription?: string | null
   deliveryPriceFrom?: number | null
   layoutDeliveryNote?: string | null
-  priceExplanation?: string | null
-  priceExplanationDetails?: string | null
   isActive?: boolean
   sortOrder?: number
   seoTitle?: string

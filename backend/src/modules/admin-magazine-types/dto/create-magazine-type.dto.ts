@@ -177,7 +177,7 @@ export class CreateMagazineTypeDto {
 
   @ApiPropertyOptional({
     example: 3900,
-    description: 'Old print price — shown crossed-out next to printPrice',
+    description: 'Previous total price including layout and printing',
     minimum: 0,
     nullable: true,
   })
@@ -267,23 +267,6 @@ export class CreateMagazineTypeDto {
   @IsString()
   @MaxLength(40)
   layoutDeliveryNote?: string | null;
-
-  @ApiPropertyOptional({
-    example: 'Базовая стоимость указана за 20 страниц. Каждая дополнительная страница +150 ₽.',
-    nullable: true,
-  })
-  @IsOptional()
-  @Transform(({ value }) => toOptionalText(value))
-  @IsString()
-  @MaxLength(2000)
-  priceExplanation?: string | null;
-
-  @ApiPropertyOptional({ nullable: true })
-  @IsOptional()
-  @Transform(({ value }) => toOptionalText(value))
-  @IsString()
-  @MaxLength(4000)
-  priceExplanationDetails?: string | null;
 
   @ApiPropertyOptional({
     type: [String],

@@ -115,8 +115,6 @@ export class AdminMagazineTypesService {
         layoutVariantDescription: dto.layoutVariantDescription ?? null,
         deliveryPriceFrom: dto.deliveryPriceFrom ?? null,
         layoutDeliveryNote: dto.layoutDeliveryNote ?? null,
-        priceExplanation: dto.priceExplanation ?? null,
-        priceExplanationDetails: dto.priceExplanationDetails ?? null,
         tags: dto.tags ?? [],
         isActive: dto.isActive ?? true,
         sortOrder: dto.sortOrder ?? 0,
@@ -188,12 +186,6 @@ export class AdminMagazineTypesService {
         }),
         ...(dto.layoutDeliveryNote !== undefined && {
           layoutDeliveryNote: dto.layoutDeliveryNote ?? null,
-        }),
-        ...(dto.priceExplanation !== undefined && {
-          priceExplanation: dto.priceExplanation ?? null,
-        }),
-        ...(dto.priceExplanationDetails !== undefined && {
-          priceExplanationDetails: dto.priceExplanationDetails ?? null,
         }),
         ...(dto.tags !== undefined && { tags: dto.tags }),
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),

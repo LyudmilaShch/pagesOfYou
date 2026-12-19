@@ -1,11 +1,12 @@
 import type { BadgeType, MagazineType } from '../types/magazine-type'
+import { quoteJournal } from './pricing.util'
 import { formatRub } from './price-copy.util'
 import { pluralize } from '@/shared/utils/pluralize.util'
 
 export type OfferKey = 'print' | 'layout'
 
 export interface OfferLine {
-  key: 'leadTime' | 'format' | 'pages' | 'material' | 'delivery'
+  key: 'leadTime' | 'format' | 'material' | 'delivery'
   icon: string
   text: string
 }
@@ -17,8 +18,7 @@ export interface MagazineOffer {
   icon: string
   description: string | null
   price: number
-  /** True when extras can raise the price above the figure on the card. */
-  priceFrom: boolean
+  extraSpreadPrice: number
   oldPrice: number | null
   lines: OfferLine[]
   chip: string | null
@@ -30,14 +30,13 @@ export interface MagazineBadge {
   text: string
   tone: BadgeTone
   icon: string
-  placement: 'left' | 'right'
 }
 
 const BADGE_LABELS: Record<BadgeType, string> = {
   TOP: 'Хит продаж',
   NEW: 'Новинка',
   SALE: 'Акция',
-  POPULAR: 'Популярный',
+  POPULAR: 'Часто выбирают',
   LIMITED: 'Ограниченная серия',
 }
 
@@ -70,20 +69,40 @@ export function pageCountLabel(includedSpreads: number | null | undefined): stri
 }
 
 export function magazineOffers(type: MagazineType): MagazineOffer[] {
-  const pages = pageCountLabel(type.includedSpreads)
-  const pageLine = (pages: string | null): OfferLine | null =>
-    pages ? { key: 'pages', icon: 'mdi-book-open-page-variant-outline', text: pages } : null
   const offers: MagazineOffer[] = []
 
-  const printPrice = money(type.printPrice)
-  if (printPrice != null) {
+  // The cover counts as one included spread. Quote the last spread in the base price.
+  const quote = quoteJournal(type, type.includedSpreads - 1)
+  const layoutPrice = money(type.layoutPrice) ?? money(type.basePrice)
+  if (layoutPrice != null) {
+    const lines: OfferLine[] = []
+    const lead = text(type.layoutLeadTime)
+    if (lead) lines.push({ key: 'leadTime', icon: 'mdi-clock-outline', text: lead })
+    const format = text(type.layoutFormat)
+    if (format && format.toUpperCase() !== 'PDF') {
+      lines.push({ key: 'format', icon: 'mdi-file-document-outline', text: format })
+    }
+    const material = text(type.layoutMaterial)
+    if (material) lines.push({ key: 'material', icon: 'mdi-layers-outline', text: material })
+    offers.push({
+      key: 'layout',
+      title: 'Только PDF',
+      icon: 'mdi-file-outline',
+      description: text(type.layoutVariantDescription),
+      price: quote.layoutTotal,
+      extraSpreadPrice: quote.nextSpreadLayoutDelta,
+      oldPrice: crossedOut(quote.layoutTotal, type.oldPrice),
+      lines,
+      chip: text(type.layoutDeliveryNote),
+    })
+  }
+
+  if (money(type.printPrice) != null) {
     const lines: OfferLine[] = []
     const lead = text(type.printLeadTime)
     if (lead) lines.push({ key: 'leadTime', icon: 'mdi-clock-outline', text: lead })
     const format = text(type.printFormat)
     if (format) lines.push({ key: 'format', icon: 'mdi-aspect-ratio', text: format })
-    const pagesLine = pageLine(pages)
-    if (pagesLine) lines.push(pagesLine)
     const material = text(type.printMaterial)
     if (material) lines.push({ key: 'material', icon: 'mdi-layers-outline', text: material })
     const delivery = money(type.deliveryPriceFrom)
@@ -99,36 +118,11 @@ export function magazineOffers(type: MagazineType): MagazineOffer[] {
       title: 'С печатью',
       icon: 'mdi-printer-outline',
       description: text(type.printVariantDescription),
-      price: printPrice,
-      priceFrom: (money(type.printPricePerExtraSpread) ?? 0) > 0 || (money(type.pricePerExtraFourPages) ?? 0) > 0,
-      oldPrice: crossedOut(printPrice, type.oldPrintPrice),
+      price: quote.withPrintTotal,
+      extraSpreadPrice: quote.nextSpreadLayoutDelta + quote.nextSpreadPrintDelta,
+      oldPrice: crossedOut(quote.withPrintTotal, type.oldPrintPrice),
       lines,
       chip: null,
-    })
-  }
-
-  const layoutPrice = money(type.layoutPrice) ?? money(type.basePrice)
-  if (layoutPrice != null) {
-    const lines: OfferLine[] = []
-    const lead = text(type.layoutLeadTime)
-    if (lead) lines.push({ key: 'leadTime', icon: 'mdi-clock-outline', text: lead })
-    const format = text(type.layoutFormat)
-    if (format) lines.push({ key: 'format', icon: 'mdi-file-document-outline', text: format })
-    const pagesLine = pageLine(pages)
-    if (pagesLine) lines.push(pagesLine)
-    const material = text(type.layoutMaterial)
-    if (material) lines.push({ key: 'material', icon: 'mdi-layers-outline', text: material })
-    offers.push({
-      key: 'layout',
-      title: 'Без печати',
-      icon: 'mdi-file-outline',
-      description: text(type.layoutVariantDescription),
-      price: layoutPrice,
-      priceFrom:
-        (money(type.layoutPricePerExtraSpread) ?? 0) > 0 || (money(type.pricePerExtraFourPages) ?? 0) > 0,
-      oldPrice: crossedOut(layoutPrice, type.oldPrice),
-      lines,
-      chip: text(type.layoutDeliveryNote),
     })
   }
 
@@ -145,16 +139,16 @@ export function magazineBadge(type: Pick<MagazineType, 'badgeType' | 'badgeText'
   }
   switch (type.badgeType) {
     case 'SALE':
-      return { text: label, tone: 'promo', icon: 'mdi-fire', placement: 'left' }
+      return { text: label, tone: 'promo', icon: 'mdi-fire' }
     case 'TOP':
-      return { text: label, tone: 'hit', icon: 'mdi-star', placement: 'right' }
+      return { text: label, tone: 'hit', icon: 'mdi-star' }
     case 'POPULAR':
-      return { text: label, tone: 'hit', icon: 'mdi-star', placement: 'right' }
+      return { text: label, tone: 'hit', icon: 'mdi-star' }
     case 'LIMITED':
-      return { text: label, tone: 'ink', icon: 'mdi-timer-sand', placement: 'left' }
+      return { text: label, tone: 'ink', icon: 'mdi-timer-sand' }
     case 'NEW':
-      return { text: label, tone: 'soft', icon: 'mdi-shimmer', placement: 'left' }
+      return { text: label, tone: 'soft', icon: 'mdi-shimmer' }
     default:
-      return { text: label, tone: 'soft', icon: 'mdi-tag-outline', placement: 'left' }
+      return { text: label, tone: 'soft', icon: 'mdi-tag-outline' }
   }
 }
