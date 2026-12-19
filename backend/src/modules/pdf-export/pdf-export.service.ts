@@ -95,6 +95,10 @@ export class PdfExportService implements OnModuleDestroy {
 
     const urls = this.config.get<string[]>('app.frontendUrls') ?? [];
     const production = this.config.get<string>('app.nodeEnv') === 'production';
+    if (!production) {
+      const local = urls.find(isLocalOrigin);
+      if (local) return local.replace(/\/$/, '');
+    }
     const usable = production ? urls.filter((url) => !isLocalOrigin(url)) : urls;
     const chosen = (usable.find((url) => url.startsWith('https://')) ?? usable[0] ?? '').replace(
       /\/$/,
@@ -125,6 +129,7 @@ export class PdfExportService implements OnModuleDestroy {
     url: string,
     viewportWidthPt: number,
     viewportHeightPt: number,
+    pages?: OrderForPdfExport["journalPages"],
   ): Promise<Page> {
     const dpi = this.config.get<number>('pdfExport.dpi') ?? 300;
     const timeoutMs = this.config.get<number>('pdfExport.pageTimeoutMs') ?? 30_000;
@@ -132,6 +137,14 @@ export class PdfExportService implements OnModuleDestroy {
 
     const page = await context.newPage();
     await page.setViewport({ width: viewportWidthPt, height: viewportHeightPt, deviceScaleFactor });
+    if (pages) {
+      // Provide only this order's pages to the isolated print view, without admin credentials.
+      await page.evaluateOnNewDocument((data, origin) => {
+        if (location.origin === origin && window === window.top) {
+          Object.assign(window, { __layoutPages: data });
+        }
+      }, pages, new URL(url).origin);
+    }
     const exportToken = exportTokenFromUrl(url);
     if (exportToken) {
       // Before the app boots, so the first admin request already has the export token.
@@ -203,9 +216,9 @@ export class PdfExportService implements OnModuleDestroy {
    * separate A4 pages in the PDF, one per physical leaf (cropped via Puppeteer's own `clip`, not a
    * second navigation), matching how the book is actually printed/bound rather than the editor's
    * own side-by-side convenience view. Every PDF page therefore ends up the same A4 size. */
-  async buildPdf(order: OrderForPdfExport, admin: AdminJwtPayload): Promise<Buffer> {
+  async buildPdf(order: OrderForPdfExport, admin?: AdminJwtPayload): Promise<Buffer> {
     const frontendUrl = this.printFrontendUrl();
-    const token = this.mintExportToken(admin);
+    const token = admin ? this.mintExportToken(admin) : "";
     const browser = await this.getBrowser();
 
     // A dedicated browser context (its own cookie/localStorage jar) per export, not just a new tab
@@ -219,12 +232,12 @@ export class PdfExportService implements OnModuleDestroy {
       const pdfDoc = await PDFDocument.create();
 
       for (const journalPage of order.journalPages) {
-        const isSpread = journalPage.slotType === 'SPREAD';
+        const isSpread = journalPage.slotType === 'SPREAD' || journalPage.slotType === 'TOC';
         const viewportWidth = isSpread ? A4_SPREAD_PAGE_WIDTH : A4_PAGE_WIDTH;
-        const printUrl = `${frontendUrl}/admin/orders/${order.id}/print/${journalPage.id}?token=${encodeURIComponent(token)}`;
+        const printUrl = `${frontendUrl}/admin/orders/${order.id}/print/${journalPage.id}${token ? "?token=" + encodeURIComponent(token) : ""}`;
 
         this.logger.log(`Rendering journal page ${journalPage.id} (${journalPage.slotType}) for order ${order.id}`);
-        const page = await this.loadPrintPage(context, printUrl, viewportWidth, A4_PAGE_HEIGHT);
+        const page = await this.loadPrintPage(context, printUrl, viewportWidth, A4_PAGE_HEIGHT, admin ? undefined : order.journalPages);
 
         // Chromium's bitmap and sharp's CMYK decode must not be live at the same time.
         const shots: Buffer[] = [];

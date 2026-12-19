@@ -36,6 +36,12 @@
           class="ao-page__status-filter"
           @update:model-value="onStatusChange"
         />
+        <v-checkbox
+          v-model="pendingReview"
+          label="Требуется рассмотрение"
+          density="compact"
+          hide-details
+        />
         <span class="ao-page__count text-secondary">
           {{ store.total }} {{ pluralize(store.total, 'заказ', 'заказа', 'заказов') }}
         </span>
@@ -87,6 +93,7 @@
               <v-chip :color="ORDER_STATUS_COLORS[item.status]" size="small" variant="tonal" label>
                 {{ ORDER_STATUS_LABELS[item.status] }}
               </v-chip>
+              <v-chip v-if="item.layoutIssue" size="small" :color="item.layoutIssueResolved ? 'success' : 'warning'">{{ item.layoutIssueResolved ? 'Обращение решено' : 'На рассмотрении' }}</v-chip>
               <v-chip v-if="item.archivedAt" size="small" variant="tonal" label>В архиве</v-chip>
             </div>
           </template>
@@ -125,8 +132,8 @@
           <template #no-data>
             <div class="ao-table__empty">
               <v-icon size="40" color="textDisabled">mdi-package-variant-closed</v-icon>
-              <p>{{ searchQuery || statusFilter ? 'Ничего не найдено' : 'Заказов пока нет' }}</p>
-              <span v-if="!searchQuery && !statusFilter">Здесь появятся заказы, оформленные покупателями</span>
+              <p>{{ searchQuery || statusFilter || pendingReview ? 'Ничего не найдено' : 'Заказов пока нет' }}</p>
+              <span v-if="!searchQuery && !statusFilter && !pendingReview">Здесь появятся заказы, оформленные покупателями</span>
             </div>
           </template>
         </v-data-table-server>
@@ -136,8 +143,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAdminOrdersStore } from '../stores/orders.store'
 import type { AdminOrderListItem, AdminOrderStatus } from '@/shared/api/admin/orders.api'
 import {
@@ -148,6 +155,13 @@ import {
 
 const store = useAdminOrdersStore()
 const router = useRouter()
+const route = useRoute()
+const pendingReview = computed({
+  get: () => route.query.review === 'pending',
+  set: (enabled: boolean) => {
+    void router.replace({ query: { ...route.query, review: enabled ? 'pending' : undefined } })
+  },
+})
 
 const STATUS_FILTER_OPTIONS = ADMIN_ORDER_STATUS_FILTERS.map((status) => ({
   value: status,
@@ -205,6 +219,7 @@ function fetchData() {
   store.loadOrders({
     page: currentPage.value,
     limit: itemsPerPage.value,
+    review: pendingReview.value ? 'pending' : undefined,
     search: searchQuery.value || undefined,
     status: statusFilter.value ?? undefined,
     sortBy: sortBy.value,
@@ -212,10 +227,10 @@ function fetchData() {
   })
 }
 
-onMounted(() => fetchData())
+watch(pendingReview, onStatusChange)
 
 function openDetail(item: AdminOrderListItem): void {
-  void router.push({ name: 'admin-order-detail', params: { id: item.id } })
+  void router.push({ name: 'admin-order-detail', params: { id: item.id }, query: { review: route.query.review } })
 }
 
 function onRowClick(_event: unknown, row: { item: AdminOrderListItem }): void {

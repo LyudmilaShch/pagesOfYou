@@ -27,6 +27,7 @@ import { ADMIN_TOKEN_KEY } from '../api/admin-http'
 
 declare global {
   interface Window {
+    __layoutPages?: Awaited<ReturnType<typeof adminOrdersApi.getOne>>['journalPages']
     /** Set once by this page, read by backend/src/modules/pdf-export/pdf-export.service.ts's
      * Puppeteer `page.waitForFunction('window.__printReady === true')` — the signal that the
      * stage is fully laid out (fonts, every photo, zero zoom/pan drift) and safe to screenshot. */
@@ -54,7 +55,7 @@ const loadError = ref<string | null>(null)
 const showCanvas = ref(false)
 
 async function fetchDocument(): Promise<EditorSourceDocument> {
-  const order = await adminOrdersApi.getOne(orderId)
+  const order = window.__layoutPages ? { journalPages: window.__layoutPages } : await adminOrdersApi.getOne(orderId)
   const page = order.journalPages.find((item) => item.id === journalPageId)
   if (!page) {
     throw new Error('Страница не найдена в этом заказе.')

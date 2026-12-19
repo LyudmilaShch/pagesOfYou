@@ -194,7 +194,7 @@
       </button>
     </div>
 
-    <div v-if="showStructureControls" class="questionnaire-book__toolbar">
+    <div v-if="showStructureControls && store.order?.status === 'DRAFT'" class="questionnaire-book__toolbar">
       <button
         type="button"
         class="questionnaire-book__reorder-btn"

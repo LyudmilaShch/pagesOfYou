@@ -7,7 +7,7 @@ export const LOST_LOCAL_DRAFT_MESSAGE =
 
 /** The slice of the order-builder store these order routes need in order to open. */
 export interface OrderRouteStore {
-  order: { id: string } | null
+  order: { id: string; status?: string } | null
   loadOrder: (orderId: string) => Promise<void>
   restoreLocalDraft: (stored: StoredLocalDraft) => Promise<void>
 }
@@ -19,6 +19,13 @@ export interface OrderRouteStore {
  * snapshot still fails with {@link LOST_LOCAL_DRAFT_MESSAGE}.
  */
 export async function ensureOrderForRoute(orderId: string, store: OrderRouteStore): Promise<void> {
+  await loadOrderForRoute(orderId, store)
+  if (store.order?.status === 'PRINTING') {
+    throw new Error('Журнал уже в печати. Редактирование закрыто.')
+  }
+}
+
+async function loadOrderForRoute(orderId: string, store: OrderRouteStore): Promise<void> {
   if (store.order?.id === orderId) {
     return
   }

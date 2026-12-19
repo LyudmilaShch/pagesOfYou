@@ -192,6 +192,8 @@ model User {
   /// Relative /uploads/... path (see `toStoredAssetPath`/`resolveAssetUrl`), same storage
   /// convention as `MagazineType.coverImage`.
   avatarUrl String?
+  designerNetwork String?
+  designerProfile String?
 
   /// Stable, human-friendly number shown in the UI (e.g. "Пользователь #142") until the user sets
   /// a real name — `id` is a cuid and unsuitable to show directly. Assigned automatically by the
@@ -823,6 +825,12 @@ model Order {
   pdfUrl         String?
   pdfGeneratedAt DateTime?
   pdfJobId       String?
+  layoutExports  Int       @default(0)
+  layoutIssue    String?   @db.Text
+  layoutIssueNetwork String?
+  layoutIssueProfile String?
+  layoutIssueResolved Boolean @default(false)
+  layoutIssueAt  DateTime?
 
   notes String? @db.Text
 

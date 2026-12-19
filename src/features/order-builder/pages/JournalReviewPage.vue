@@ -128,7 +128,7 @@
             :loading="isSubmitting"
             @click="finish"
           >
-            Оформить заказ
+            {{ store.order?.paidAt ? 'Перейти к PDF' : store.order?.status === 'DRAFT' ? 'Оформить заказ' : 'К заказу' }}
             <v-icon end>mdi-arrow-right</v-icon>
           </v-btn>
         </div>
@@ -294,6 +294,7 @@ async function load(): Promise<void> {
     // update after signing in), then any cover line still on its placeholder (e.g. the cover
     // template was swapped after the questionnaire). Both skip what's already written, so this is
     // normally a no-op.
+    if (store.order.layoutExports) return
     void store.generateAiTextsForAnswers([]).then(() => store.generateJournalAiTexts())
   } catch (err: unknown) {
     loadErrorMessage.value = err instanceof Error ? err.message : 'Не удалось загрузить страницу.'
@@ -347,6 +348,10 @@ function pluralBlocks(n: number): string {
 }
 
 function goToPreviousStep(): void {
+  if (store.order?.layoutExports) {
+    goToStep(5)
+    return
+  }
   void router.push({ name: 'order-questionnaire', params: { orderId: orderId.value } })
 }
 
@@ -370,7 +375,7 @@ function isStepReachable(step: number): boolean {
 }
 
 function isStepperStepClickable(step: number): boolean {
-  if (step === 1 || step === 4) {
+  if (step === 1 || step === 4 || (step === 3 && store.order?.layoutExports)) {
     return false
   }
   return step < 4 || isStepReachable(step)

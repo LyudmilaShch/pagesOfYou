@@ -12,6 +12,8 @@ export interface AdminOrderCustomer {
   id: string
   phone: string | null
   name: string | null
+  designerNetwork?: string | null
+  designerProfile?: string | null
   email?: string | null
 }
 
@@ -30,6 +32,11 @@ export interface AdminOrderListItem {
   totalPrice: string | null
   currency: string
   createdAt: string
+  layoutIssue?: string | null
+  layoutIssueNetwork?: string | null
+  layoutIssueProfile?: string | null
+  layoutIssueResolved?: boolean
+  layoutIssueAt?: string | null
   submittedAt: string | null
   archivedAt: string | null
   /** When the files of this order are removed. Null once it is archived. */
@@ -76,6 +83,7 @@ export interface PaginatedAdminOrders {
 }
 
 export interface AdminOrdersQuery {
+  review?: 'pending'
   page?: number
   limit?: number
   search?: string
@@ -146,6 +154,16 @@ export interface AdminOrderStats {
 }
 
 export const adminOrdersApi = {
+  async pendingLayoutIssues() {
+    const { data } = await adminHttp.get<BackendResponse<Array<{ id: string; magazineType: { name: string }; layoutIssueAt: string | null }>>>('/admin/orders/layout-issues/pending')
+    return data.data
+  },
+
+  async setLayoutIssueStatus(id: string, resolved: boolean) {
+    const { data } = await adminHttp.patch<BackendResponse<AdminOrderDetail>>('/admin/orders/' + id + '/layout-issue', { resolved })
+    return withResolvedDetail(data.data)
+  },
+
   async list(query: AdminOrdersQuery = {}): Promise<PaginatedAdminOrders> {
     const { data } = await adminHttp.get<BackendResponse<PaginatedAdminOrders>>('/admin/orders', {
       params: query,

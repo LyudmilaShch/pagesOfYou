@@ -1,3 +1,5 @@
+import { assertOrderEditable } from './assert-order-editable';
+import { PdfExportService } from '../pdf-export/pdf-export.service';
 import {
   BadRequestException,
   GoneException,
@@ -162,6 +164,7 @@ export class OrdersService {
     private readonly config: ConfigService,
     private readonly aiTextGeneration: AiTextGenerationService,
     private readonly aiUsage: AiUsageService,
+    private readonly pdfExport: PdfExportService,
     private readonly storageCleanup: StorageCleanupService,
   ) {}
 
@@ -375,10 +378,7 @@ export class OrdersService {
     dto: UpsertPlaceholdersDto,
   ) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const journalPage = await this.prisma.journalPage.findFirst({
       where: { id: journalPageId, orderId },
@@ -398,6 +398,9 @@ export class OrdersService {
       // into `isFillableElement` itself, since that's also used for required-field/print-
       // completeness checks an ai-text-placeholder must stay excluded from (it's never directly
       // "required" — its content only ever comes from generation or this manual override).
+      if (order.layoutExports > 0 && element && element.type !== 'photo-placeholder' && 'questionKey' in element && element.questionKey) {
+        throw new BadRequestException('Ответы анкеты заблокированы после выгрузки PDF.');
+      }
       const isAiTextManualEdit = element?.type === 'ai-text-placeholder';
 
       if (!element || (!isFillableElement(element) && !isAiTextManualEdit)) {
@@ -470,9 +473,10 @@ export class OrdersService {
     dto: UpsertQuestionnaireAnswersDto,
   ) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
+    assertOrderEditable(order.status);
 
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+    if (order.layoutExports > 0) {
+      throw new BadRequestException('Анкета закрыта для изменений.');
     }
 
     const keys = dto.answers.map((input) => input.questionKey);
@@ -534,10 +538,7 @@ export class OrdersService {
    */
   async generateAiTextsForAnswers(orderId: string, userId: string, changedKeys: string[]) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     await this.generateAiTextForElements(orderId, { userId, changedKeys });
     return this.findOne(orderId, userId);
@@ -1021,10 +1022,7 @@ export class OrdersService {
    */
   async generateJournalAiTexts(orderId: string, userId: string) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     try {
       const journalPages = await this.prisma.journalPage.findMany({
@@ -1133,9 +1131,7 @@ export class OrdersService {
    */
   async suggestListItems(orderId: string, userId: string, questionKey: string, requested: number) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const [questions, answers, journalPages] = await Promise.all([
       this.prisma.question.findMany({
@@ -1268,10 +1264,7 @@ export class OrdersService {
     elementId: string,
   ): Promise<{ text: string }> {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const journalPage = await this.prisma.journalPage.findFirst({
       where: { id: journalPageId, orderId },
@@ -1343,10 +1336,7 @@ export class OrdersService {
    */
   async stripJournalPhoto(orderId: string, userId: string, dto: StripJournalPhotoDto) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const url = dto.url.trim();
     if (!url) {
@@ -1398,7 +1388,64 @@ export class OrdersService {
     return this.findOne(orderId, userId);
   }
 
-  async submit(orderId: string, userId: string) {
+
+  async downloadLayout(orderId: string, userId: string) {
+    const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
+    if (!order.paidAt) {
+      throw new BadRequestException('Выгрузка PDF недоступна.');
+    }
+    const pdf = await this.pdfExport.buildPdf(this.withResolvedAssets(order));
+    // Lock questionnaire answers only after a successful render.
+    const result = await this.prisma.order.updateMany({
+      where: {
+        id: orderId, userId, archivedAt: null, deletedAt: null,
+        paidAt: { not: null },
+      },
+      data: { layoutExports: { increment: 1 }, pdfGeneratedAt: new Date() },
+    });
+    if (!result.count) throw new BadRequestException('Выгрузка PDF недоступна.');
+    return pdf;
+  }
+
+  async reportLayoutIssue(orderId: string, userId: string, message: unknown, network: unknown, profile: unknown) {
+    if (typeof message !== 'string' || !message.trim() || message.length > 2000) {
+      throw new BadRequestException('Опишите проблему в пределах 2000 символов.');
+    }
+    if (typeof network !== 'string' || !network.trim() || network.length > 80 ||
+        typeof profile !== 'string' || !profile.trim() || profile.length > 250) {
+      throw new BadRequestException('Укажите название соцсети и ссылку на профиль или ник.');
+    }
+    const order = await this.getOwnedOrderOrThrow(orderId, userId);
+    if (!order.paidAt) throw new BadRequestException('Макет недоступен.');
+    const contact = { designerNetwork: network.trim(), designerProfile: profile.trim() };
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.order.updateMany({
+        where: {
+          id: orderId, userId, paidAt: { not: null }, archivedAt: null, deletedAt: null,
+          OR: [{ layoutIssue: null }, { layoutIssueResolved: true }],
+          layoutIssueAt: order.layoutIssueAt,
+        },
+        data: {
+          layoutIssue: message.trim(), layoutIssueNetwork: contact.designerNetwork,
+          layoutIssueProfile: contact.designerProfile, layoutIssueAt: new Date(), layoutIssueResolved: false,
+        },
+      });
+      if (!result.count) throw new BadRequestException('Обращение уже на рассмотрении.');
+      if (order.layoutIssue && order.layoutIssueResolved) {
+        await tx.orderEvent.create({
+          data: {
+            orderId, type: 'NOTE_ADDED', message: order.layoutIssue,
+            metadata: { layoutIssueResolved: true, submittedAt: order.layoutIssueAt?.toISOString() ?? null,
+              network: order.layoutIssueNetwork, profile: order.layoutIssueProfile },
+          },
+        });
+      }
+      await tx.user.update({ where: { id: userId }, data: contact });
+    });
+    return this.findOne(orderId, userId);
+  }
+
+  async submit(orderId: string, userId: string, mockPayment = false) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
 
     if (order.status !== OrderStatus.DRAFT) {
@@ -1429,10 +1476,15 @@ export class OrdersService {
       throw new BadRequestException('Укажите способ и адрес доставки.');
     }
 
+    if (mockPayment !== (order.fulfillment === OrderFulfillment.LAYOUT)) {
+      throw new BadRequestException('Подтвердите готовность макета и оплату.');
+    }
+    const status = mockPayment ? OrderStatus.READY : OrderStatus.SUBMITTED;
     const submitted = await this.prisma.order.update({
-      where: { id: orderId },
+      where: { id: orderId, userId, status: OrderStatus.DRAFT, fulfillment: order.fulfillment, totalPrice: order.totalPrice, deletedAt: null, archivedAt: null },
       data: {
-        status: OrderStatus.SUBMITTED,
+        status,
+        ...(mockPayment ? { paidAt: new Date(), completedAt: new Date() } : {}),
         submittedAt: new Date(),
       },
       include: ORDER_INCLUDE,
@@ -1443,7 +1495,7 @@ export class OrdersService {
         orderId,
         type: 'SUBMITTED',
         actorId: userId,
-        metadata: { from: OrderStatus.DRAFT, to: OrderStatus.SUBMITTED },
+        metadata: { from: OrderStatus.DRAFT, to: status, mockPayment },
       },
     });
 
@@ -1458,10 +1510,10 @@ export class OrdersService {
    * user closes the manager, surfacing a banner/error if it doesn't add up yet. */
   async addJournalSpread(orderId: string, userId: string) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-
     if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+      throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
     }
+
 
     const templatePages = await this.prisma.magazinePage.findMany({
       where: { magazineTypeId: order.magazineTypeId, deletedAt: null },
@@ -1540,10 +1592,7 @@ export class OrdersService {
     dto: ReorderJournalSpreadsDto,
   ) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const cover = order.journalPages.find((page) => page.slotType === PageType.COVER);
     const backCover = order.journalPages.find((page) => page.slotType === PageType.BACK_COVER);
@@ -1591,10 +1640,10 @@ export class OrdersService {
    * floor regardless. */
   async removeJournalSpreads(orderId: string, userId: string, dto: RemoveJournalSpreadsDto) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-
     if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+      throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
     }
+
 
     if (dto.spreadIds.length === 0) {
       throw new BadRequestException('No spreads to remove.');
@@ -1649,10 +1698,10 @@ export class OrdersService {
    * the soft-delete, so photos/answers come back exactly as they were. */
   async restoreJournalSpread(orderId: string, userId: string, spreadId: string) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-
     if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+      throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
     }
+
 
     const trashedPage = await this.prisma.journalPage.findFirst({
       where: { id: spreadId, orderId, deletedAt: { not: null } },
@@ -1709,10 +1758,7 @@ export class OrdersService {
     dto: SetJournalPageTemplateDto,
   ) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const journalPage = await this.prisma.journalPage.findFirst({
       where: { id: journalPageId, orderId },

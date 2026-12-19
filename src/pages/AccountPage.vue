@@ -105,7 +105,7 @@
                       :loading="continuingId === order.id"
                       @click="continueEditing(order)"
                     >
-                      Продолжить редактирование
+                      Редактировать
                     </v-btn>
                     <v-btn
                       icon="mdi-trash-can-outline"
@@ -177,6 +177,15 @@
                     Файлы хранятся до {{ formatDay(order.availableUntil) }}
                   </p>
                   <p class="order-card__price">{{ formatPrice(order.totalPrice) }}</p>
+                </div>
+                <p v-if="order.layoutIssue && !order.layoutIssueResolved" class="order-card__issue" role="status">
+                  <v-icon size="18" aria-hidden="true">mdi-message-outline</v-icon>
+                  <span>Обращение получено. Дизайнер скоро свяжется с вами.</span>
+                </p>
+                <div v-if="!order.archivedAt" class="order-card__actions" :class="{ 'order-card__actions--pdf': order.paidAt }">
+                  <v-btn v-if="order.status !== 'PRINTING'" size="small" variant="outlined" prepend-icon="mdi-pencil-outline"
+                    :to="{ name: 'order-review', params: { orderId: order.id } }">Редактировать</v-btn>
+                  <OrderPdfActions v-if="order.paidAt" :order="order" @update="updatePdfState(order, $event)" />
                 </div>
               </article>
             </div>
@@ -250,7 +259,7 @@ import { useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth.store'
 import { ordersApi, filesApi } from '@/features/order-builder/api/orders.api'
-import type { OrderSummary } from '@/features/order-builder/types/order.types'
+import type { OrderDetail, OrderSummary } from '@/features/order-builder/types/order.types'
 import {
   ORDER_FULFILLMENT_LABELS,
   ORDER_STATUS_COLORS,
@@ -269,6 +278,7 @@ import { presentCustomerPageCanvas } from '@/features/order-builder/utils/missin
 import { resumeOrder } from '@/features/order-builder/utils/resume-order.util'
 import { readLocalDrafts } from '@/features/order-builder/utils/local-draft-storage.util'
 import { useOrderBuilderStore } from '@/features/order-builder/stores/order-builder.store'
+import OrderPdfActions from '@/features/order-builder/components/OrderPdfActions.vue'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
@@ -298,6 +308,13 @@ const displayName = computed(
 
 const drafts = computed(() => orders.value.filter((order) => order.status === 'DRAFT' && !order.archivedAt))
 const placedOrders = computed(() => orders.value.filter((order) => order.status !== 'DRAFT' || order.archivedAt))
+
+function updatePdfState(order: OrderSummary, detail: OrderDetail) {
+  order.layoutExports = detail.layoutExports
+  order.layoutIssue = detail.layoutIssue
+  order.layoutIssueResolved = detail.layoutIssueResolved
+  if (orderStore.order?.id === detail.id) orderStore.order = detail
+}
 
 function statusHint(order: OrderSummary): string | null {
   return orderStatusHint(order.status, order.fulfillment)
@@ -654,9 +671,7 @@ onMounted(async () => {
   font-size: $font-size-body;
   font-weight: $font-weight-medium;
   color: $text-primary;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .profile-card__edit-name {
@@ -756,16 +771,9 @@ onMounted(async () => {
 // ── Grid ──────────────────────────────────────────────────────────────────────
 .account-page__grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 315px), 1fr));
+  align-items: start;
   gap: $spacing-4;
-
-  @include tablet-up {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  @include desktop-up {
-    grid-template-columns: repeat(3, 1fr);
-  }
 }
 
 .account-page__skeleton-grid {
@@ -827,7 +835,8 @@ onMounted(async () => {
 .journal-card__cover,
 .order-card__cover {
   position: relative;
-  width: 88px;
+  align-self: start;
+  width: clamp(64px, 16vw, 88px);
   aspect-ratio: 3 / 4;
   flex-shrink: 0;
   border-radius: $radius-sm;
@@ -914,6 +923,7 @@ onMounted(async () => {
 }
 
 .order-card__top-row {
+  flex-direction: column;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -927,11 +937,74 @@ onMounted(async () => {
 }
 
 .order-card__price {
-  margin-top: auto;
+  margin: 0;
   padding-top: $spacing-2;
   font-size: $font-size-body-sm;
   font-weight: $font-weight-semibold;
   font-variant-numeric: tabular-nums;
   color: $text-primary;
+}
+
+.journal-card, .order-card {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: $spacing-3;
+}
+.order-card {
+  align-self: stretch;
+  grid-template-rows: 1fr auto auto;
+  row-gap: 0;
+  container-type: inline-size;
+}
+.order-card__body { align-self: start; }
+.order-card__issue {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  margin: $spacing-3 0 0;
+  padding: $spacing-2 $spacing-3;
+  border-radius: $radius-sm;
+  background: $accent-tint;
+  color: $text-primary;
+  font-size: $font-size-body-sm;
+}
+.journal-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-2;
+}
+.order-card__actions {
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: $spacing-1;
+  margin-top: $spacing-3;
+  grid-column: 1 / -1;
+  border-top: 1px solid $border-light;
+  padding-top: $spacing-3;
+}
+.order-card__actions :deep(.v-btn), .journal-card__continue {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.order-card__actions--pdf {
+  grid-template-columns: auto auto auto;
+}
+.order-card__actions :deep(.action-note) { grid-column: 1 / -1; }
+.order-card__actions :deep(.v-btn) { padding-inline: 6px; min-width: 0; }
+@container (max-width: 360px) {
+  .order-card__actions :deep(.v-btn__prepend) { display: none; }
+}
+@container (max-width: 260px) {
+  .order-card__actions--pdf { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .order-card__actions--pdf > :first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .journal-card__continue { white-space: normal; height: auto; min-height: 40px; }
+  .journal-card__continue :deep(.v-btn__content) { white-space: normal; }
 }
 </style>

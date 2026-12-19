@@ -11,6 +11,8 @@ const ME_SELECT = {
   role: true,
   userNumber: true,
   avatarUrl: true,
+  designerNetwork: true,
+  designerProfile: true,
   createdAt: true,
 } as const;
 

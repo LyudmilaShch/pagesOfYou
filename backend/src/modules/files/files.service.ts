@@ -1,3 +1,4 @@
+import { assertOrderEditable } from '../orders/assert-order-editable';
 import {
   BadRequestException,
   GoneException,
@@ -119,15 +120,16 @@ export class FilesService {
     return file;
   }
 
-  private async assertOwnsOrder(orderId: string, userId: string): Promise<void> {
+  private async assertOwnsOrder(orderId: string, userId: string, editing = false): Promise<void> {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, userId, deletedAt: null },
-      select: { id: true },
+      select: { status: true },
     });
 
     if (!order) {
       throw new NotFoundException('Order not found.');
     }
+    if (editing) assertOrderEditable(order.status);
   }
 
   /** General authenticated uploads (no scope) keep working exactly as before;
@@ -149,7 +151,7 @@ export class FilesService {
       if (!identity.userId) {
         throw new UnauthorizedException('Sign in to upload to an order gallery.');
       }
-      await this.assertOwnsOrder(scope.orderId, identity.userId);
+      await this.assertOwnsOrder(scope.orderId, identity.userId, true);
       orderId = scope.orderId;
     } else if (scope.guestId) {
       // Guest gallery uploads aren't tied to an account, even if the caller happens to also be
@@ -305,7 +307,7 @@ export class FilesService {
     orderId: string,
     userId: string,
   ): Promise<{ count: number }> {
-    await this.assertOwnsOrder(orderId, userId);
+    await this.assertOwnsOrder(orderId, userId, true);
 
     const result = await this.prisma.uploadedFile.updateMany({
       where: { guestId, orderId: null, deletedAt: null },
@@ -335,7 +337,7 @@ export class FilesService {
       if (!identity.userId) {
         throw new UnauthorizedException('Войдите, чтобы добавить фото в этот заказ.');
       }
-      await this.assertOwnsOrder(scope.orderId, identity.userId);
+      await this.assertOwnsOrder(scope.orderId, identity.userId, true);
       orderId = scope.orderId;
       userId = identity.userId;
     } else if (scope.guestId) {
@@ -479,6 +481,7 @@ export class FilesService {
       throw new NotFoundException('File not found');
     }
 
+    if (file.orderId && identity.userId) await this.assertOwnsOrder(file.orderId, identity.userId, true);
     return file;
   }
 

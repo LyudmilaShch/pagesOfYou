@@ -1,0 +1,1 @@
+ALTER TABLE "orders" ADD COLUMN "layoutExports" INTEGER NOT NULL DEFAULT 0, ADD COLUMN "layoutIssue" TEXT, ADD COLUMN "layoutIssueAt" TIMESTAMP(3);

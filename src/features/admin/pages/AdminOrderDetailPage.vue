@@ -3,7 +3,7 @@
     <div class="od-page__inner">
       <header class="od-page__header">
         <div>
-          <router-link :to="{ name: 'admin-orders' }" class="od-page__back">
+          <router-link :to="{ name: 'admin-orders', query: { review: $route.query.review } }" class="od-page__back">
             <v-icon size="16">mdi-arrow-left</v-icon>
             Заказы
           </router-link>
@@ -99,6 +99,16 @@
                   <dd>{{ formatDateTime(order.completedAt) }}</dd>
                 </div>
               </dl>
+              <v-alert v-if="order.layoutIssue" :type="order.layoutIssueResolved ? 'success' : 'warning'" variant="tonal" class="mt-4">
+                <strong>Бесплатное исправление PDF · 24 часа</strong>
+                <div v-if="order.layoutIssueAt">{{ formatDateTime(order.layoutIssueAt) }}</div>
+                <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ order.layoutIssue }}</p>
+                <p v-if="order.layoutIssueNetwork">{{ order.layoutIssueNetwork }} · {{ order.layoutIssueProfile }}</p>
+                <p>Статус обращения — {{ order.layoutIssueResolved ? 'Решено' : 'На рассмотрении' }}</p>
+                <v-btn size="small" :loading="savingIssue" @click="changeIssueStatus">
+                  {{ order.layoutIssueResolved ? 'Вернуть на рассмотрение' : 'Отметить решённым' }}
+                </v-btn>
+              </v-alert>
               <p v-if="order.notes" class="od-card__notes">{{ order.notes }}</p>
             </v-card-text>
           </v-card>
@@ -115,6 +125,17 @@
                 <div class="od-info-list__row">
                   <dt>Телефон</dt>
                   <dd>{{ order.user.phone || '—' }}</dd>
+                </div>
+                <div v-if="order.user.designerNetwork" class="od-info-list__row">
+                  <dt>Соцсеть</dt>
+                  <dd>{{ order.user.designerNetwork }}</dd>
+                </div>
+                <div v-if="order.user.designerProfile" class="od-info-list__row">
+                  <dt>Профиль</dt>
+                  <dd>
+                    <a v-if="profileUrl" :href="profileUrl" target="_blank" rel="noopener noreferrer">{{ order.user.designerProfile }}</a>
+                    <template v-else>{{ order.user.designerProfile }}</template>
+                  </dd>
                 </div>
                 <div v-if="order.user.email" class="od-info-list__row">
                   <dt>Email</dt>
@@ -204,6 +225,16 @@ const orderId = computed(() => String(route.params.id))
 const order = computed(() =>
   !store.loadingCurrent && store.current?.id === orderId.value ? store.current : null,
 )
+const profileUrl = computed(() => {
+  const profile = order.value?.user.designerProfile
+  if (!profile) return null
+  try {
+    const url = new URL(profile)
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : null
+  } catch {
+    return null
+  }
+})
 const shortId = computed(() => orderId.value.slice(0, 8))
 const archived = computed(() => Boolean(order.value?.archivedAt))
 
@@ -331,6 +362,21 @@ async function saveStatus(next: OrderStatus): Promise<void> {
   } finally {
     cancelDialog.value = false
     savingStatus.value = false
+  }
+}
+
+const savingIssue = ref(false)
+async function changeIssueStatus() {
+  const current = order.value
+  if (!current || savingIssue.value) return
+  savingIssue.value = true
+  try {
+    const updated = await adminOrdersApi.setLayoutIssueStatus(current.id, !current.layoutIssueResolved)
+    if (orderId.value === current.id) store.current = updated
+  } catch (err) {
+    statusError.value = extractStatusError(err)
+  } finally {
+    savingIssue.value = false
   }
 }
 
@@ -512,6 +558,8 @@ function formatPrice(value: string | null): string {
   }
 
   dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: $font-size-body-sm;
     color: $text-primary;
     margin: 0;
