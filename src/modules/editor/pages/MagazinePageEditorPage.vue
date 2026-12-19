@@ -32,6 +32,7 @@ import {
 } from '@/modules/editor/services/editor-questions'
 import { adminMagazinePagesApi } from '@/shared/api/admin/magazine-pages.api'
 import { adminQuestionsApi } from '@/shared/api/admin/questions.api'
+import { loadTocAdminSamples } from '@/modules/editor/utils/toc-admin-samples'
 
 const route = useRoute()
 const store = useEditorStore()
@@ -41,25 +42,29 @@ const magazineTypeId = route.params.magazineTypeId as string
 const pageId = route.params.pageId as string
 
 onMounted(async () => {
+  // Template editor: the box grows downward. The journal editor switches this to 'shrink'.
+  store.setTextFitMode('grow')
+
   // Runs alongside the page fetch below, not blocking it — the font picker fills in reactively
   // once this resolves (see mergedFontOptions).
-  const fontsReady = ensureCustomFontsLoaded()
+  void ensureCustomFontsLoaded()
 
   try {
     await store.fetchAndLoad(
       () => adminMagazinePagesApi.getOne(magazineTypeId, pageId),
       (canvasData) => adminMagazinePagesApi.update(magazineTypeId, pageId, { canvasData }).then(() => undefined),
     )
+    try {
+      store.applyTocSamples(await loadTocAdminSamples(magazineTypeId))
+    } catch {
+      // The contents keeps its saved text when the page list cannot be loaded.
+    }
   } catch (err: unknown) {
     const message =
       (err as { response?: { data?: { message?: string } } })?.response?.data?.message ??
       'Не удалось загрузить страницу'
     loadError.value = message
   }
-
-  // Text elements already on the page may have been measured (above) before their custom font
-  // finished registering — fix up their wrap width/height now that it has.
-  void fontsReady.then(() => store.recalculateAllTextElementSizes())
 
   void loadQuestions()
 })

@@ -1,3 +1,5 @@
+import { Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { OrdersService } from './orders.service';
@@ -5,13 +7,14 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { ApplyPromoCodeDto } from './dto/apply-promo-code.dto';
+import { SetFulfillmentDto } from './dto/set-fulfillment.dto';
 import { SuggestListItemsDto } from './dto/suggest-list-items.dto';
 import { CalculateDeliveryDto } from './dto/calculate-delivery.dto';
 import { CreateDraftOrderDto } from './dto/create-draft-order.dto';
 import { GenerateAiTextsDto } from './dto/generate-ai-texts.dto';
 import { RemoveJournalSpreadsDto } from './dto/remove-journal-spreads.dto';
 import { ReorderJournalSpreadsDto } from './dto/reorder-journal-spreads.dto';
-import { SaveJournalPageCanvasDto } from './dto/save-journal-page-canvas.dto';
+import { StripJournalPhotoDto } from './dto/strip-journal-photo.dto';
 import { SetJournalPageTemplateDto } from './dto/set-journal-page-template.dto';
 import { UpsertPlaceholdersDto } from './dto/upsert-placeholders.dto';
 import { UpsertQuestionnaireAnswersDto } from './dto/upsert-questionnaire-answers.dto';
@@ -116,17 +119,17 @@ export class OrdersController {
     return this.ordersService.upsertQuestionnaireAnswers(orderId, user.sub, body);
   }
 
-  @Patch(':orderId/journal-pages/:journalPageId/canvas')
+  @Post(':orderId/journal-photos/strip')
   @ApiOperation({
-    summary: 'Save the full page document (advanced per-element editor) — replaces pageSnapshot and clears placeholder diffs',
+    summary:
+      'Remove one photo URL from every page snapshot and photo placeholder. Does not accept a canvas document.',
   })
-  saveJournalPageCanvas(
+  stripJournalPhoto(
     @CurrentUser() user: JwtPayload,
     @Param('orderId') orderId: string,
-    @Param('journalPageId') journalPageId: string,
-    @Body() body: SaveJournalPageCanvasDto,
+    @Body() body: StripJournalPhotoDto,
   ) {
-    return this.ordersService.saveJournalPageCanvas(orderId, journalPageId, user.sub, body);
+    return this.ordersService.stripJournalPhoto(orderId, user.sub, body);
   }
 
   @Patch(':orderId/journal-pages/:journalPageId/template')
@@ -182,6 +185,16 @@ export class OrdersController {
     return this.ordersService.reorderJournalSpreads(orderId, user.sub, body);
   }
 
+  @Patch(':id/fulfillment')
+  @ApiOperation({ summary: 'Choose PDF layout or print and store the exact journal price' })
+  setFulfillment(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() body: SetFulfillmentDto,
+  ) {
+    return this.ordersService.setFulfillment(id, user.sub, body.fulfillment);
+  }
+
   @Post(':id/delivery/calculate')
   @ApiOperation({
     summary: 'Calculate (stubbed CDEK) and save delivery details for a draft order',
@@ -208,6 +221,27 @@ export class OrdersController {
   @ApiOperation({ summary: 'Remove the promo code applied to a draft order' })
   removePromoCode(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.ordersService.removePromoCode(id, user.sub);
+  }
+
+  @Post(':id/layout/payment')
+  payLayout(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body('confirmed') confirmed: unknown) {
+    return this.ordersService.submit(id, user.sub, confirmed === true);
+  }
+
+  @Post(':id/layout/pdf')
+  async download(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Res() res: Response) {
+    const result = await this.ordersService.downloadLayout(id, user.sub);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': 'attachment; filename="journal.pdf"',
+      'Cache-Control': 'private, no-store',
+    }).send(result);
+  }
+
+  @Post(':id/layout/issue')
+  reportIssue(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body('message') message: unknown,
+    @Body('network') network: unknown, @Body('profile') profile: unknown) {
+    return this.ordersService.reportLayoutIssue(id, user.sub, message, network, profile);
   }
 
   @Post(':id/submit')

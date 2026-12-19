@@ -82,6 +82,7 @@
       :model-value="aiTextElement?.prompt ?? ''"
       label="Промпт"
       multiline
+      autosize
       :rows="5"
       :hint="promptHint"
       @update:model-value="patchShared({ prompt: $event })"

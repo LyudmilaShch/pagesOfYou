@@ -11,6 +11,7 @@
       <p class="resume-draft__subtitle">
         Хотите продолжить редактирование или начать новый?
       </p>
+      <p v-if="mode === 'guest'" class="resume-draft__retention">{{ GUEST_RETENTION_NOTE }}</p>
 
       <div class="resume-draft__list">
         <template v-if="mode === 'guest'">
@@ -55,6 +56,7 @@
       </div>
 
       <v-btn
+        v-if="canStartNew !== false"
         variant="outlined"
         color="secondary"
         class="resume-draft__start-new"
@@ -71,16 +73,20 @@ import { computed } from 'vue'
 
 import BaseModal from '@/components/ui/BaseModal.vue'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
-import { normalizeCanvasData, type CanvasData } from '@/modules/editor/models/canvas-data.model'
-import { materializeCanvasData } from '../utils/merge-placeholder-element.util'
+import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
+import { presentCustomerPageCanvas } from '../utils/missing-photos.util'
+import type { JournalSlotType } from '../constants/journal.constants'
 import type { OrderSummary, PlaceholderValue } from '../types/order.types'
 import type { StoredLocalDraft } from '../utils/local-draft-storage.util'
+import { GUEST_RETENTION_NOTE } from '../constants/retention-copy'
 
 const props = defineProps<{
   open: boolean
   mode: 'authenticated' | 'guest'
   drafts: OrderSummary[]
   guestDrafts: StoredLocalDraft[]
+  /** Hidden once the person already holds as many unfinished journals as the admin allows. */
+  canStartNew?: boolean
 }>()
 
 const several = computed(
@@ -93,11 +99,15 @@ const emit = defineEmits<{
   close: []
 }>()
 
-function coverOf(page: { pageSnapshot: CanvasData; placeholderValues: PlaceholderValue[] } | undefined): CanvasData | null {
+function coverOf(
+  page:
+    | { slotType: JournalSlotType; pageSnapshot: CanvasData; placeholderValues: PlaceholderValue[] }
+    | undefined,
+): CanvasData | null {
   if (!page) {
     return null
   }
-  return materializeCanvasData(normalizeCanvasData(page.pageSnapshot), page.placeholderValues)
+  return presentCustomerPageCanvas(page)
 }
 
 function coverCanvas(order: OrderSummary): CanvasData | null {
@@ -139,7 +149,19 @@ function formatDate(iso: string): string {
   font-size: $font-size-body-sm;
   color: $text-secondary;
   text-align: center;
+  margin: 0 0 $spacing-3;
+
+  &:not(:has(+ .resume-draft__retention)) {
+    margin-bottom: $spacing-6;
+  }
+}
+
+.resume-draft__retention {
   margin: 0 0 $spacing-6;
+  font-size: $font-size-caption;
+  line-height: 1.45;
+  color: $text-secondary;
+  text-align: center;
 }
 
 .resume-draft__list {

@@ -43,22 +43,23 @@
         @drop.prevent="isPhotoElement(leaf) && leaf.defaultImageUrl && onDrop($event, leaf.id)"
       >
         <template v-if="isPhotoElement(leaf) && leaf.defaultImageUrl">
-          <img
-            class="spread-thumb__photo"
-            :class="{
-              'spread-thumb__photo--droppable': dropEnabled,
-              'spread-thumb__photo--drag-over': dropEnabled && dragOverElementId === leaf.id,
-            }"
-            :data-element-id="leaf.id"
-            :src="resolveAssetUrl(leaf.defaultImageUrl) ?? leaf.defaultImageUrl"
-            :style="photoImageStyle(leaf)"
-            alt=""
-          />
+          <div class="spread-thumb__photo-clip" :style="photoClipStyle(leaf)">
+            <img
+              class="spread-thumb__photo"
+              :class="{
+                'spread-thumb__photo--droppable': dropEnabled,
+                'spread-thumb__photo--drag-over': dropEnabled && dragOverElementId === leaf.id,
+              }"
+              :data-element-id="leaf.id"
+              :src="resolveAssetUrl(leaf.defaultImageUrl) ?? leaf.defaultImageUrl"
+              :style="photoImageStyle(leaf)"
+              alt=""
+            />
+          </div>
           <template v-for="badge in photoResolutionBadges(leaf)" :key="`${badge.level}-${badge.dpi}`">
             <span
               v-if="badgeFits(badge)"
               class="spread-thumb__resolution"
-              :style="resolutionBadgeStyle(badge)"
             >
               <PrintResolutionBadge :level="badge.level" :message="badge.message" />
             </span>
@@ -76,7 +77,7 @@
                   <v-icon size="14" color="black">mdi-image-refresh-outline</v-icon>
                 </button>
               </template>
-              Заменить фото
+              {{ photoActionHint || 'Заменить фото' }}
             </v-tooltip>
             <v-tooltip v-if="cropEnabled" location="top" content-class="editor-tooltip--arrow-top">
               <template #activator="{ props: tooltipProps }">
@@ -119,13 +120,13 @@
                 <v-icon size="18" color="black">mdi-image-plus</v-icon>
               </button>
             </template>
-            Выбрать фото
+            {{ photoActionHint || 'Выбрать фото' }}
           </v-tooltip>
         </div>
 
         <template v-else-if="isTextElement(leaf)">
           <div class="spread-thumb__text">
-            <div class="spread-thumb__text-inner" :style="textInnerStyle(leaf)">{{ leaf.defaultText }}</div>
+            <div class="spread-thumb__text-inner" :style="textInnerStyle(leaf)">{{ fittedText(leaf) }}</div>
           </div>
           <!-- A list item that doesn't fit (see ai-text-overflow.util.ts). -->
           <v-tooltip v-if="textIssueMessages?.has(leaf.id)" location="top" content-class="editor-tooltip--arrow-top">
@@ -156,7 +157,7 @@
         </div>
         <template v-else-if="isAiTextElement(leaf)">
           <div class="spread-thumb__text">
-            <div class="spread-thumb__text-inner" :style="textInnerStyle(leaf)">{{ leaf.previewPlaceholderText }}</div>
+            <div class="spread-thumb__text-inner" :style="textInnerStyle(leaf)">{{ fittedText(leaf) }}</div>
           </div>
           <v-tooltip v-if="textIssueMessages?.has(leaf.id)" location="top" content-class="editor-tooltip--arrow-top">
             <template #activator="{ props: tooltipProps }">
@@ -226,7 +227,6 @@
             :style="tocEntryStyle(leaf)"
           >
             <span class="spread-thumb__toc-title">{{ entry.title }}</span>
-            <span v-if="leaf.dotLeader" class="spread-thumb__toc-leader" aria-hidden="true" />
             <span class="spread-thumb__toc-number">{{ entry.pageLabel }}</span>
           </div>
         </div>
@@ -265,6 +265,8 @@ import {
   type SpreadBackgroundRenderLayer,
 } from '../utils/spread-background.util'
 import { resolveAssetUrl } from '@/shared/config/assets'
+import { measureKonvaText } from '../utils/text-measure.util'
+import { fitParagraphSpacing } from '../utils/text-paragraph-fit.util'
 import PrintResolutionBadge from './PrintResolutionBadge.vue'
 import {
   buildPhotoResolutionBadge,
@@ -299,6 +301,9 @@ const props = withDefaults(
      * same split as `dropEnabled`/`cropEnabled` above. A click-driven alternative to dragging: the
      * parent opens a gallery picker for that specific slot (see PhotoUploadPage.vue). */
     pickEnabled?: boolean
+    /** Replaces the default «Выбрать фото» / «Заменить фото» tooltips. The book sets this on the
+     * cover only, so the same thumbnail stays generic everywhere else. */
+    photoActionHint?: string
     /** Shows "edit text"/"regenerate" buttons on every settled (non-pending) ai-text-placeholder,
      * emitting `edit-ai-text`/`regenerate-ai-text` on click — same split as the photo-action props
      * above. Only QuestionnairePage.vue's book offers this (see order-builder.store.ts's
@@ -729,22 +734,43 @@ function badgeFits(badge: PhotoResolutionBadgeModel): boolean {
   return Math.min(badge.slotWidth, badge.slotHeight) * scale.value >= 28
 }
 
-function resolutionBadgeStyle(badge: PhotoResolutionBadgeModel): Record<string, string> {
-  return {
-    left: `${(badge.x + badge.radius) * scale.value}px`,
-    top: `${(badge.y - badge.radius) * scale.value}px`,
-  }
-}
-
 /** Absolute-positions the `<img>` per `computePhotoImageLayout` so a non-default crop
  * (cropX/cropY/imageScale, set via PhotoCropModal.vue) actually shows — plain `object-fit: cover`
  * (the CSS fallback below, used until the natural size resolves) can only ever render the
  * centered, unzoomed crop. Coordinates from the util come back in the SAME unscaled page-point
  * space as `leaf.size`/`leaf.position` (matching the real Konva adapter's own convention), so the
  * result is scaled by `scale.value` here exactly like `elementStyle` does for the wrapping box. */
+function photoImageRotationStyle(leaf: PhotoPlaceholder): Record<string, string> {
+  const rotation = leaf.imageRotation ?? 0
+  if (!rotation) {
+    return {}
+  }
+
+  return {
+    transform: `rotate(${rotation}deg)`,
+    transformOrigin: 'center center',
+  }
+}
+
+function photoClipStyle(leaf: PhotoPlaceholder): Record<string, string> | undefined {
+  const radius = leaf.borderRadius ?? 0
+  if ((leaf.imageRotation ?? 0) || radius <= 0) {
+    return undefined
+  }
+
+  return { borderRadius: `${radius * scale.value}px` }
+}
+
 function photoImageStyle(leaf: PhotoPlaceholder): Record<string, string> {
   const rawUrl = leaf.defaultImageUrl
-  const fallback = { width: '100%', height: '100%', objectFit: 'cover', borderRadius: `${(leaf.borderRadius ?? 0) * scale.value}px` }
+  const rotation = leaf.imageRotation ?? 0
+  const fallback = {
+    width: '100%',
+    height: '100%',
+    objectFit: 'cover',
+    borderRadius: rotation ? '0' : `${(leaf.borderRadius ?? 0) * scale.value}px`,
+    ...photoImageRotationStyle(leaf),
+  }
   if (!rawUrl) {
     return fallback
   }
@@ -777,7 +803,8 @@ function photoImageStyle(leaf: PhotoPlaceholder): Record<string, string> {
     width: `${layout.width * scale.value}px`,
     height: `${layout.height * scale.value}px`,
     maxWidth: 'none',
-    borderRadius: `${(leaf.borderRadius ?? 0) * scale.value}px`,
+    borderRadius: rotation ? '0' : `${(leaf.borderRadius ?? 0) * scale.value}px`,
+    ...photoImageRotationStyle(leaf),
   }
 }
 
@@ -851,6 +878,7 @@ function elementStyle(leaf: LeafElement): Record<string, string> {
   }
 
   const isText = isTextElement(leaf) || isAiTextElement(leaf)
+  const photoImageRotation = isPhotoElement(leaf) ? leaf.imageRotation ?? 0 : 0
 
   return {
     position: 'absolute',
@@ -860,6 +888,11 @@ function elementStyle(leaf: LeafElement): Record<string, string> {
     height: `${leaf.size.height * scale.value}px`,
     transform: leaf.rotation ? `rotate(${leaf.rotation}deg)` : '',
     opacity: String(leaf.opacity ?? 1),
+    // A rotated photo is clipped by this box (overflow: hidden below). The radius has to live
+    // on the clipping element — on the <img> it would spin with the bitmap.
+    ...(photoImageRotation && isPhotoElement(leaf) && leaf.borderRadius
+      ? { borderRadius: `${leaf.borderRadius * scale.value}px` }
+      : {}),
     // Text boxes are sized to fit their content with almost no slack (TEXT_BOX_PADDING is 0 — see
     // text-auto-size.util.ts, which sizes the box from Konva's own text measurement plus a bare
     // 2px buffer). `textInnerStyle` below lays the text out at its natural, unscaled font size —
@@ -884,6 +917,22 @@ function elementStyle(leaf: LeafElement): Record<string, string> {
  * at a tiny font size (where hinting/rounding stops behaving proportionally to large sizes — the
  * previous approach, scaling `font-size` directly, fought exactly that losing battle with ever-
  * larger fudge factors) — it only ever lays text out at one true size and shrinks the *result*. */
+/** Same string the print canvas paints: paragraph gaps stay when they fit, and collapse to a
+ * single break when they are what pushes the block past the frame. */
+function fittedText(leaf: TextPlaceholder | AiTextPlaceholder): string {
+  const raw = isAiTextElement(leaf) ? (leaf.previewPlaceholderText ?? '') : (leaf.defaultText ?? '')
+  return fitParagraphSpacing(
+    raw,
+    (value) =>
+      measureKonvaText({
+        text: leaf.textTransform === 'uppercase' ? value.toUpperCase() : value,
+        element: leaf as TextPlaceholder,
+        maxWidth: Math.max(1, leaf.size.width),
+      }).textHeight,
+    leaf.size.height,
+  )
+}
+
 function textInnerStyle(leaf: TextPlaceholder | AiTextPlaceholder): Record<string, string> {
   return {
     width: `${leaf.size.width}px`,
@@ -976,14 +1025,7 @@ function tocContainerStyle(leaf: TocPlaceholder): Record<string, string> {
   }
 }
 
-// With a dot leader, the classic layout (title flush left, number flush right, dots filling the
-// gap) always wins — `textAlign` has nothing meaningful to add there. Without one, the title and
-// number sit together as a single unit that `textAlign` positions within the row.
 function tocEntryStyle(leaf: TocPlaceholder): Record<string, string> {
-  if (leaf.dotLeader) {
-    return { display: 'flex', alignItems: 'baseline', gap: `${4 * scale.value}px` }
-  }
-
   return {
     display: 'flex',
     alignItems: 'baseline',
@@ -1029,6 +1071,14 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.spread-thumb__photo-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .spread-thumb__photo {
@@ -1089,6 +1139,17 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   &:hover {
     transform: translate(-50%, -50%) scale(1.08);
   }
+
+  @include mobile-only {
+    width: 13px;
+    height: 13px;
+
+    :deep(.v-icon) {
+      font-size: 7px !important;
+      width: 7px !important;
+      height: 7px !important;
+    }
+  }
 }
 
 // Manual placement mode (see `dropEnabled`) — outline instead of border so it never shifts layout.
@@ -1097,16 +1158,37 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
 // rest read as "this one's still empty/incomplete" even once a photo was actually placed there.
 // The `--drag-over` highlight below still applies to both while an actual drag is over them, which
 // is feedback enough that a filled slot accepts a drop too, without needing it shown persistently.
+// Dashes are drawn as edge gradients, inset 1px, instead of `outline`. An outline sits on the
+// border edge and gets clipped by this element's (and the page's) overflow:hidden — and by the
+// mobile book's CSS transform — so one side of the slot would vanish. The gradient stays inside
+// the box and runs the full length of every side.
+@mixin photo-slot-dashes($color) {
+  background-color: $bg-muted;
+  background-image:
+    linear-gradient(90deg, $color 50%, transparent 50%),
+    linear-gradient(90deg, $color 50%, transparent 50%),
+    linear-gradient($color 50%, transparent 50%),
+    linear-gradient($color 50%, transparent 50%);
+  background-size: 8px 1.5px, 8px 1.5px, 1.5px 8px, 1.5px 8px;
+  background-position:
+    left 1px top 1px,
+    left 1px bottom 1px,
+    left 1px top 1px,
+    right 1px top 1px;
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+}
+
 .spread-thumb__photo-empty--droppable {
-  outline: 2px dashed rgba($accent, 0.55);
-  outline-offset: -2px;
+  @include photo-slot-dashes(rgba($accent, 0.7));
 }
 
 .spread-thumb__photo--drag-over,
 .spread-thumb__photo-empty--drag-over {
-  outline: 2px dashed $accent;
-  outline-offset: -2px;
   filter: brightness(0.88);
+}
+
+.spread-thumb__photo-empty--drag-over {
+  @include photo-slot-dashes($accent);
 }
 
 .spread-thumb__photo-actions {
@@ -1152,7 +1234,6 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   pointer-events: auto;
 }
 
-// Same reasoning/pattern as JournalStructurePanel.vue's own drag/template-switch buttons. Plain
 // `:hover` for an ordinary (fully on-page) leaf, `--hovered` (JS-tracked, see
 // `handleElementMouseMove`) only for a full-bleed one — see `isOversizedLeaf`'s own comment for why
 // this splits in two instead of just always using one or the other.
@@ -1186,8 +1267,58 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
 .spread-thumb__resolution {
   position: absolute;
   z-index: 2;
-  transform: translate(calc(-100% - 2px), 2px);
+  top: 6px;
+  right: 6px;
+  left: auto;
+  // Zero box: the quality tooltip's overlay is position:absolute with top and bottom
+  // set, and on the mobile book (a transformed layer) that stretches this wrapper
+  // to the photo height. The circle then sat at the bottom of that tall box.
+  width: 0;
+  height: 0;
+  overflow: visible;
+  transform: none;
+  pointer-events: none;
+}
+
+.spread-thumb__resolution :deep(.print-resolution-badge) {
+  position: absolute;
+  top: 0;
+  right: 0;
   pointer-events: auto;
+}
+
+@include mobile-only {
+  .spread-thumb__resolution {
+    top: 2px;
+    right: 2px;
+  }
+
+  .spread-thumb__photo-actions {
+    gap: 3px;
+  }
+
+  .spread-thumb__photo-action-btn {
+    width: 13px;
+    height: 13px;
+
+    :deep(.v-icon) {
+      font-size: 7px !important;
+      width: 7px !important;
+      height: 7px !important;
+    }
+  }
+
+  .spread-thumb__resolution :deep(.print-resolution-badge) {
+    width: 9px;
+    height: 9px;
+    border-width: 1px;
+
+    .v-icon {
+      font-size: 6px !important;
+      width: 6px !important;
+      height: 6px !important;
+    }
+  }
 }
 
 .spread-thumb__overflow-badge {
@@ -1241,15 +1372,6 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.spread-thumb__toc-leader {
-  flex: 1;
-  min-width: 12px;
-  align-self: flex-end;
-  margin-bottom: 0.2em;
-  border-bottom: 1px dotted currentColor;
-  opacity: 0.5;
 }
 
 .spread-thumb__toc-number {

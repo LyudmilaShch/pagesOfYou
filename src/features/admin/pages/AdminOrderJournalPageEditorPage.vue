@@ -32,6 +32,7 @@ import { ensureCustomFontsLoaded } from '@/modules/editor/utils/custom-fonts.uti
 import { provideEditorLeftPanelExtraCategories } from '@/modules/editor/services/editor-left-panel-extra-category'
 import { provideEditorPhotoPicker } from '@/modules/editor/services/editor-photo-picker'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
+import { tocEntriesForPage } from '@/features/order-builder/utils/journal-structure.util'
 import { adminOrdersApi } from '@/shared/api/admin/orders.api'
 import { useAdminOrdersStore } from '../stores/orders.store'
 import AdminOrderStructurePanel from '../components/AdminOrderStructurePanel.vue'
@@ -57,8 +58,7 @@ provideEditorLeftPanelExtraCategories([
   { key: 'gallery', label: 'Галерея', icon: 'mdi-image-multiple-outline', panel: AdminPhotoGalleryPanel },
 ])
 
-// Promise-based bridge to <AdminPhotoGalleryPickerDialog> above — mirrors the customer-facing
-// `JournalPageEditorPage.vue`'s `openPhotoPicker()`: EditorPropertiesPanel.vue calls
+// Promise-based bridge to <AdminPhotoGalleryPickerDialog> above: EditorPropertiesPanel.vue calls
 // `editorPhotoPicker.open()` without knowing this dialog exists.
 const photoPickerState = reactive<{
   open: boolean
@@ -90,8 +90,7 @@ function handlePhotoPickerClose(): void {
 provideEditorPhotoPicker({ open: openPhotoPicker })
 
 /** Ensures the admin orders store holds the order this route points at — the "Структура" rail
- * panel reads the journal page list from it, mirroring `JournalPageEditorPage.vue`'s
- * `ensureOrderLoaded`. */
+ * panel reads the journal page list from it. */
 async function ensureOrderLoaded(): Promise<void> {
   if (adminOrdersStore.current?.id === orderId.value) {
     return
@@ -109,7 +108,12 @@ async function fetchDocument(): Promise<EditorSourceDocument> {
     id: page.id,
     name: page.magazinePage.name,
     pageType: page.slotType,
-    canvasData: materializeCanvasData(normalizeCanvasData(page.pageSnapshot), page.placeholderValues),
+    canvasData: materializeCanvasData(
+      normalizeCanvasData(page.pageSnapshot),
+      page.placeholderValues,
+      undefined,
+      tocEntriesForPage(adminOrdersStore.current?.journalPages ?? [page], page.id),
+    ),
   }
 }
 
@@ -131,13 +135,14 @@ async function loadCurrentPage(): Promise<void> {
 }
 
 onMounted(async () => {
+  // Same fill behaviour as the customer's journal editor: the frame stays, the font shrinks.
+  store.setTextFitMode('shrink')
+
   // Runs alongside the page fetch below, not blocking it — the font picker fills in reactively
   // once this resolves (mirrors MagazinePageEditorPage.vue).
-  const fontsReady = ensureCustomFontsLoaded()
+  void ensureCustomFontsLoaded()
 
   await loadCurrentPage()
-
-  void fontsReady.then(() => store.recalculateAllTextElementSizes())
 })
 
 // The "Структура" panel switches :journalPageId on this same route instead of navigating to a

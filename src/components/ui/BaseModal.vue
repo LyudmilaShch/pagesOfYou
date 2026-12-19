@@ -13,6 +13,7 @@
           class="base-modal__panel"
           :class="{
             'base-modal__panel--fit-viewport': fitViewport,
+            'base-modal__panel--fill-mobile': fillMobile,
             'base-modal__panel--wide': wide,
             'base-modal__panel--narrow': narrow,
             'base-modal__panel--bare': bare,
@@ -34,11 +35,48 @@
   </Teleport>
 </template>
 
+<script lang="ts">
+/** Shared across every open modal so closing one does not unlock the page while another remains. */
+let bodyLockCount = 0
+let lockedScrollY = 0
+
+export function lockBodyScroll(): void {
+  if (bodyLockCount === 0) {
+    lockedScrollY = window.scrollY
+    document.body.style.position = 'fixed'
+    document.body.style.top = `-${lockedScrollY}px`
+    document.body.style.left = '0'
+    document.body.style.right = '0'
+    document.body.style.width = '100%'
+    document.body.style.overflow = 'hidden'
+  }
+  bodyLockCount += 1
+}
+
+export function unlockBodyScroll(): void {
+  bodyLockCount = Math.max(0, bodyLockCount - 1)
+  if (bodyLockCount > 0) {
+    return
+  }
+  document.body.style.position = ''
+  document.body.style.top = ''
+  document.body.style.left = ''
+  document.body.style.right = ''
+  document.body.style.width = ''
+  document.body.style.overflow = ''
+  window.scrollTo(0, lockedScrollY)
+}
+</script>
+
 <script setup lang="ts">
-defineProps<{
+import { onUnmounted, watch } from 'vue'
+
+const props = defineProps<{
   modelValue: boolean
   labelledby?: string
   fitViewport?: boolean
+  /** On a phone, the panel fills the viewport so an inner list can scroll while a footer stays put. */
+  fillMobile?: boolean
   /** Raises the panel's max-width from 960px to 1200px — for content that's cramped at the
    * default size (e.g. a two-column layout with a live preview), rather than every modal. */
   wide?: boolean
@@ -54,6 +92,24 @@ defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
 }>()
+
+watch(
+  () => props.modelValue,
+  (open, wasOpen) => {
+    if (open) {
+      lockBodyScroll()
+    } else if (wasOpen) {
+      unlockBodyScroll()
+    }
+  },
+  { immediate: true },
+)
+
+onUnmounted(() => {
+  if (props.modelValue) {
+    unlockBodyScroll()
+  }
+})
 
 const close = () => {
   emit('update:modelValue', false)
@@ -75,6 +131,7 @@ const handleOverlayClick = () => {
   align-items: center;
   justify-content: center;
   padding: $spacing-4;
+  overflow: auto;
   background-color: rgba($black, 0.55);
   backdrop-filter: blur(2px);
 
@@ -86,6 +143,9 @@ const handleOverlayClick = () => {
     position: relative;
     display: flex;
     flex-direction: column;
+    // auto margins keep a short dialog centered, and keep a tall one reachable
+    // when the overlay scrolls (flex centering alone clips the top).
+    margin: auto;
     width: min(100%, 960px);
     max-height: calc(100dvh - #{$spacing-4} * 2);
     overflow: hidden;
@@ -108,6 +168,12 @@ const handleOverlayClick = () => {
       }
     }
 
+    &--fill-mobile {
+      @include mobile-only {
+        height: calc(100dvh - #{$spacing-4} * 2);
+      }
+    }
+
     &--wide {
       width: min(100%, 1200px);
     }
@@ -118,6 +184,7 @@ const handleOverlayClick = () => {
 
     &--bare {
       width: min(100%, 440px);
+      margin: auto;
       padding: 0;
       overflow: visible;
       background-color: transparent;
@@ -147,6 +214,12 @@ const handleOverlayClick = () => {
     font-size: 1.75rem;
     line-height: 1;
     cursor: pointer;
+
+    @include touch-from-tablet {
+      width: 44px;
+      height: 44px;
+    }
+
     transition:
       background-color 200ms $ease-out-editorial,
       color 200ms $ease-out-editorial;
@@ -177,6 +250,40 @@ const handleOverlayClick = () => {
 
   .base-modal__panel {
     transform: scale(0.96);
+  }
+}
+</style>
+
+<style lang="scss">
+// One mobile title size for every BaseModal. Beats each modal's own scoped heading size.
+@include mobile-only {
+  .base-modal .base-modal__panel :is(h1, h2) {
+    font-size: 16px;
+    line-height: 1.2;
+    margin-bottom: 4px;
+  }
+
+  // These stacks already separate children with flex gap. Keep that gap above the title,
+  // and leave 4px between the title and the block under it.
+  .base-modal .base-modal__panel :is(
+    .confirm-modal,
+    .incomplete-photos,
+    .missing-content,
+    .error-message-modal
+  ) > :is(h1, h2) {
+    margin-bottom: 0;
+  }
+
+  .base-modal .base-modal__panel :is(
+    .confirm-modal,
+    .incomplete-photos,
+    .missing-content
+  ) > :is(h1, h2) + * {
+    margin-top: -8px;
+  }
+
+  .base-modal .base-modal__panel .error-message-modal > :is(h1, h2) + * {
+    margin-top: -4px;
   }
 }
 </style>

@@ -79,6 +79,7 @@
               <h2 class="account-section__title">Мои журналы</h2>
               <span v-if="drafts.length" class="account-section__count">{{ drafts.length }}</span>
             </div>
+            <p v-if="drafts.length" class="account-section__note">{{ DRAFT_RETENTION_NOTE }}</p>
 
             <div v-if="drafts.length" class="account-page__grid">
               <article v-for="order in drafts" :key="order.id" class="journal-card">
@@ -93,6 +94,9 @@
                 <div class="journal-card__body">
                   <h3 class="journal-card__name">{{ order.magazineType.name }}</h3>
                   <p class="journal-card__meta">Изменено {{ formatDate(order.updatedAt) }}</p>
+                  <p v-if="order.availableUntil" class="journal-card__until">
+                    Черновик хранится до {{ formatDay(order.availableUntil) }}
+                  </p>
                   <div class="journal-card__actions">
                     <v-btn
                       color="primary"
@@ -101,7 +105,7 @@
                       :loading="continuingId === order.id"
                       @click="continueEditing(order)"
                     >
-                      Продолжить редактирование
+                      Редактировать
                     </v-btn>
                     <v-btn
                       icon="mdi-trash-can-outline"
@@ -131,6 +135,9 @@
               <h2 class="account-section__title">Мои заказы</h2>
               <span v-if="placedOrders.length" class="account-section__count">{{ placedOrders.length }}</span>
             </div>
+            <p v-if="placedOrders.some(order => !order.archivedAt)" class="account-section__note">
+              {{ PLACED_RETENTION_NOTE }}
+            </p>
 
             <div v-if="placedOrders.length" class="account-page__grid">
               <article v-for="order in placedOrders" :key="order.id" class="order-card">
@@ -145,14 +152,40 @@
                 <div class="order-card__body">
                   <div class="order-card__top-row">
                     <h3 class="order-card__name">{{ order.magazineType.name }}</h3>
-                    <v-chip size="small" variant="tonal" :color="ORDER_STATUS_COLORS[order.status]" label>
+                    <v-chip
+                      v-if="order.archivedAt"
+                      size="small"
+                      variant="tonal"
+                      color="default"
+                      label
+                    >
+                      В архиве
+                    </v-chip>
+                    <v-chip v-else size="small" variant="tonal" :color="ORDER_STATUS_COLORS[order.status]" label>
                       {{ ORDER_STATUS_LABELS[order.status] }}
                     </v-chip>
                   </div>
                   <p class="order-card__meta">
                     Оформлен {{ formatDate(order.submittedAt ?? order.createdAt) }}
                   </p>
+                  <p v-if="order.fulfillment" class="order-card__meta">
+                    {{ ORDER_FULFILLMENT_LABELS[order.fulfillment] }}
+                  </p>
+                  <p v-if="statusHint(order)" class="order-card__hint">{{ statusHint(order) }}</p>
+                  <p v-if="order.archivedAt" class="order-card__archived">{{ ARCHIVED_ORDER_NOTE }}</p>
+                  <p v-else-if="order.availableUntil" class="order-card__until">
+                    Файлы хранятся до {{ formatDay(order.availableUntil) }}
+                  </p>
                   <p class="order-card__price">{{ formatPrice(order.totalPrice) }}</p>
+                </div>
+                <p v-if="order.layoutIssue && !order.layoutIssueResolved" class="order-card__issue" role="status">
+                  <v-icon size="18" aria-hidden="true">mdi-message-outline</v-icon>
+                  <span>Обращение получено. Дизайнер скоро свяжется с вами.</span>
+                </p>
+                <div v-if="!order.archivedAt" class="order-card__actions" :class="{ 'order-card__actions--pdf': order.paidAt }">
+                  <v-btn v-if="order.status !== 'PRINTING'" size="small" variant="outlined" prepend-icon="mdi-pencil-outline"
+                    :to="{ name: 'order-review', params: { orderId: order.id } }">Редактировать</v-btn>
+                  <OrderPdfActions v-if="order.paidAt" :order="order" @update="updatePdfState(order, $event)" />
                 </div>
               </article>
             </div>
@@ -226,19 +259,32 @@ import { useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth.store'
 import { ordersApi, filesApi } from '@/features/order-builder/api/orders.api'
-import type { OrderSummary } from '@/features/order-builder/types/order.types'
-import { ORDER_STATUS_COLORS, ORDER_STATUS_LABELS } from '@/features/order-builder/constants/order-status.constants'
+import type { OrderDetail, OrderSummary } from '@/features/order-builder/types/order.types'
+import {
+  ORDER_FULFILLMENT_LABELS,
+  ORDER_STATUS_COLORS,
+  ORDER_STATUS_LABELS,
+  orderStatusHint,
+} from '@/features/order-builder/constants/order-status.constants'
+import {
+  ARCHIVED_ORDER_NOTE,
+  DRAFT_RETENTION_NOTE,
+  PLACED_RETENTION_NOTE,
+} from '@/features/order-builder/constants/retention-copy'
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
-import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { isPhotoElement } from '@/modules/editor/models'
 import { flattenTree } from '@/modules/editor/utils/element-tree.util'
-import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
+import { presentCustomerPageCanvas } from '@/features/order-builder/utils/missing-photos.util'
 import { resumeOrder } from '@/features/order-builder/utils/resume-order.util'
+import { readLocalDrafts } from '@/features/order-builder/utils/local-draft-storage.util'
+import { useOrderBuilderStore } from '@/features/order-builder/stores/order-builder.store'
+import OrderPdfActions from '@/features/order-builder/components/OrderPdfActions.vue'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 
 const authStore = useAuthStore()
+const orderStore = useOrderBuilderStore()
 const router = useRouter()
 
 const orders = ref<OrderSummary[]>([])
@@ -260,8 +306,19 @@ const displayName = computed(
   () => authStore.user?.name || `Пользователь #${authStore.user?.userNumber ?? ''}`,
 )
 
-const drafts = computed(() => orders.value.filter((order) => order.status === 'DRAFT'))
-const placedOrders = computed(() => orders.value.filter((order) => order.status !== 'DRAFT'))
+const drafts = computed(() => orders.value.filter((order) => order.status === 'DRAFT' && !order.archivedAt))
+const placedOrders = computed(() => orders.value.filter((order) => order.status !== 'DRAFT' || order.archivedAt))
+
+function updatePdfState(order: OrderSummary, detail: OrderDetail) {
+  order.layoutExports = detail.layoutExports
+  order.layoutIssue = detail.layoutIssue
+  order.layoutIssueResolved = detail.layoutIssueResolved
+  if (orderStore.order?.id === detail.id) orderStore.order = detail
+}
+
+function statusHint(order: OrderSummary): string | null {
+  return orderStatusHint(order.status, order.fulfillment)
+}
 
 function hasFilledPhoto(canvas: CanvasData): boolean {
   return flattenTree(canvas.elements).some((element) => isPhotoElement(element) && !!element.defaultImageUrl)
@@ -278,16 +335,12 @@ function coverCanvas(order: OrderSummary): CanvasData | null {
   const coverPage = order.journalPages.find((page) => page.slotType === 'COVER')
   const spreadPage = order.journalPages.find((page) => page.slotType === 'SPREAD')
 
-  const coverCanvasData = coverPage
-    ? materializeCanvasData(normalizeCanvasData(coverPage.pageSnapshot), coverPage.placeholderValues)
-    : null
+  const coverCanvasData = coverPage ? presentCustomerPageCanvas(coverPage) : null
   if (coverCanvasData && hasFilledPhoto(coverCanvasData)) {
     return coverCanvasData
   }
 
-  const spreadCanvasData = spreadPage
-    ? materializeCanvasData(normalizeCanvasData(spreadPage.pageSnapshot), spreadPage.placeholderValues)
-    : null
+  const spreadCanvasData = spreadPage ? presentCustomerPageCanvas(spreadPage) : null
   if (spreadCanvasData && hasFilledPhoto(spreadCanvasData)) {
     return spreadCanvasData
   }
@@ -415,6 +468,14 @@ function formatDate(iso: string): string {
   })
 }
 
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
 const priceFormatter = new Intl.NumberFormat('ru-RU', {
   style: 'decimal',
   maximumFractionDigits: 0,
@@ -427,7 +488,18 @@ function formatPrice(value: string | null): string {
   return `${priceFormatter.format(num)} ₽`
 }
 
-onMounted(loadOrders)
+onMounted(async () => {
+  // A guest who opens the profile has just signed in. Move their journal onto the account
+  // before listing it, so the photos stay in the slots they already arranged.
+  if (orderStore.isLocalDraft || readLocalDrafts().length > 0) {
+    try {
+      await orderStore.adoptAllGuestDrafts()
+    } catch {
+      // The browser copy is still there. The account list loads either way.
+    }
+  }
+  await loadOrders()
+})
 </script>
 
 <style scoped lang="scss">
@@ -513,6 +585,10 @@ onMounted(loadOrders)
   @include mobile-only {
     flex-wrap: wrap;
   }
+
+  @include tablet-portrait {
+    flex-wrap: wrap;
+  }
 }
 
 .profile-card__avatar {
@@ -595,9 +671,7 @@ onMounted(loadOrders)
   font-size: $font-size-body;
   font-weight: $font-weight-medium;
   color: $text-primary;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .profile-card__edit-name {
@@ -687,8 +761,22 @@ onMounted(loadOrders)
   color: $text-muted;
 }
 
+.account-section__note {
+  margin: -#{$spacing-2} 0 0;
+  font-size: $font-size-body-sm;
+  line-height: 1.45;
+  color: $text-secondary;
+}
+
 // ── Grid ──────────────────────────────────────────────────────────────────────
 .account-page__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 315px), 1fr));
+  align-items: start;
+  gap: $spacing-4;
+}
+
+.account-page__skeleton-grid {
   display: grid;
   grid-template-columns: 1fr;
   gap: $spacing-4;
@@ -698,16 +786,6 @@ onMounted(loadOrders)
   }
 
   @include desktop-up {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-.account-page__skeleton-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: $spacing-4;
-
-  @include tablet-up {
     grid-template-columns: repeat(3, 1fr);
   }
 }
@@ -757,7 +835,8 @@ onMounted(loadOrders)
 .journal-card__cover,
 .order-card__cover {
   position: relative;
-  width: 88px;
+  align-self: start;
+  width: clamp(64px, 16vw, 88px);
   aspect-ratio: 3 / 4;
   flex-shrink: 0;
   border-radius: $radius-sm;
@@ -800,10 +879,19 @@ onMounted(loadOrders)
 }
 
 .journal-card__meta,
-.order-card__meta {
+.order-card__meta,
+.journal-card__until,
+.order-card__until {
   font-size: $font-size-caption;
   color: $text-muted;
   margin: 0;
+}
+
+.order-card__archived {
+  margin: 0;
+  font-size: $font-size-caption;
+  line-height: 1.4;
+  color: $text-secondary;
 }
 
 .journal-card__actions {
@@ -819,19 +907,104 @@ onMounted(loadOrders)
   flex: 1;
 }
 
+@include tablet-portrait {
+  .profile-card__logout {
+    flex: 1 0 100%;
+  }
+}
+
+@include touch-from-tablet {
+  .journal-card__continue,
+  .profile-card__logout,
+  .profile-card__edit-name {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 .order-card__top-row {
+  flex-direction: column;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: $spacing-2;
 }
 
+.order-card__hint {
+  font-size: $font-size-caption;
+  color: $text-secondary;
+  margin: 0;
+}
+
 .order-card__price {
-  margin-top: auto;
+  margin: 0;
   padding-top: $spacing-2;
   font-size: $font-size-body-sm;
   font-weight: $font-weight-semibold;
   font-variant-numeric: tabular-nums;
   color: $text-primary;
+}
+
+.journal-card, .order-card {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: $spacing-3;
+}
+.order-card {
+  align-self: stretch;
+  grid-template-rows: 1fr auto auto;
+  row-gap: 0;
+  container-type: inline-size;
+}
+.order-card__body { align-self: start; }
+.order-card__issue {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  margin: $spacing-3 0 0;
+  padding: $spacing-2 $spacing-3;
+  border-radius: $radius-sm;
+  background: $accent-tint;
+  color: $text-primary;
+  font-size: $font-size-body-sm;
+}
+.journal-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-2;
+}
+.order-card__actions {
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: $spacing-1;
+  margin-top: $spacing-3;
+  grid-column: 1 / -1;
+  border-top: 1px solid $border-light;
+  padding-top: $spacing-3;
+}
+.order-card__actions :deep(.v-btn), .journal-card__continue {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.order-card__actions--pdf {
+  grid-template-columns: auto auto auto;
+}
+.order-card__actions :deep(.action-note) { grid-column: 1 / -1; }
+.order-card__actions :deep(.v-btn) { padding-inline: 6px; min-width: 0; }
+@container (max-width: 360px) {
+  .order-card__actions :deep(.v-btn__prepend) { display: none; }
+}
+@container (max-width: 260px) {
+  .order-card__actions--pdf { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .order-card__actions--pdf > :first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .journal-card__continue { white-space: normal; height: auto; min-height: 40px; }
+  .journal-card__continue :deep(.v-btn__content) { white-space: normal; }
 }
 </style>

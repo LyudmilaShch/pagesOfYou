@@ -53,6 +53,11 @@ const benefits = homeBenefits
       gap: $spacing-12 $spacing-8;
     }
 
+    @include tablet-landscape {
+      grid-template-columns: repeat(4, 1fr);
+      gap: $spacing-4;
+    }
+
     @include desktop-up {
       grid-template-columns: repeat(4, 1fr);
       gap: $spacing-6;

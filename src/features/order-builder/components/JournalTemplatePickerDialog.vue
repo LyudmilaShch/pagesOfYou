@@ -177,9 +177,10 @@ const canApply = computed(() => {
 })
 
 watch(
-  () => [props.open, props.journalPage] as const,
-  ([open, page]) => {
-    if (!open || !page) {
+  () => (props.open ? props.journalPage?.id ?? null : null),
+  (pageId) => {
+    const page = props.journalPage
+    if (!props.open || !pageId || !page) {
       return
     }
 
@@ -246,6 +247,10 @@ function handleApply(): void {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: $spacing-3;
+
+  @include tablet-portrait {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
 }
 
 .journal-template-picker__item {
@@ -259,6 +264,10 @@ function handleApply(): void {
   cursor: pointer;
   text-align: left;
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
+
+  @include touch-from-tablet {
+    min-height: 44px;
+  }
 
   &--active {
     border-color: $text-primary;

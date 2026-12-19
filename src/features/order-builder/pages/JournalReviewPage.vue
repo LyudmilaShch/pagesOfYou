@@ -17,17 +17,14 @@
       <div class="journal-review-page__topbar-inner">
         <router-link to="/" class="journal-review-page__brand">Вау, ми!</router-link>
 
-        <div class="journal-review-page__steps-label" aria-label="Шаг 4 из 5">
-          <span class="journal-review-page__steps-current">4</span>
-          <span class="journal-review-page__steps-sep">/</span>
-          <span class="journal-review-page__steps-total">5</span>
-        </div>
+        <ConstructorTopMeta />
       </div>
     </header>
 
     <!-- Mobile-only stepper — same 5 steps as .journal-review-page__steps-label above, just a
          fuller visual (desktop keeps the thin "4/5" text instead). This page is always step 4.
-         Steps behind (< 4) are always clickable; Оплата is clickable too, but only once
+         Steps 2 and 3 are clickable; step 1 (journal type) stays locked because the draft already
+         exists and the type is the journal's foundation. Оплата is clickable only once
          `isStepReachable` confirms the journal's content is actually ready — so jumping ahead can
          never land on a broken/empty page. -->
     <ol class="journal-review-page__stepper" aria-label="Шаг 4 из 5: Проверка">
@@ -42,7 +39,7 @@
         }"
       >
         <button
-          v-if="step.step !== 4 && (step.step < 4 || isStepReachable(step.step))"
+          v-if="isStepperStepClickable(step.step)"
           type="button"
           class="journal-review-page__stepper-btn"
           :aria-label="`Перейти к шагу «${step.label}»`"
@@ -55,7 +52,10 @@
           <span class="journal-review-page__stepper-label">{{ step.label }}</span>
         </button>
         <template v-else>
-          <span class="journal-review-page__stepper-node">{{ step.step }}</span>
+          <span class="journal-review-page__stepper-node">
+            <v-icon v-if="step.step < 4" size="10">mdi-check</v-icon>
+            <template v-else>{{ step.step }}</template>
+          </span>
           <span class="journal-review-page__stepper-label">{{ step.label }}</span>
         </template>
       </li>
@@ -65,20 +65,12 @@
     <main class="journal-review-page__main">
       <div class="journal-review-page__container">
         <header class="journal-review-page__intro">
-          <p class="journal-review-page__eyebrow text-caption text-secondary">Шаг 4 — Проверка</p>
+          <p class="journal-review-page__eyebrow text-caption text-secondary">Шаг 4 из 5 — Проверка</p>
           <h1 class="journal-review-page__title text-h2">Ваш журнал готов!</h1>
           <p class="journal-review-page__subtitle text-body text-secondary">
             Взгляните перед заказом — текст и фото можно поправить прямо здесь
           </p>
         </header>
-
-        <AiLimitNotice
-          v-if="store.isAiFillCapReached"
-          :is-guest="isGuest"
-          :unwritten-count="aiMarkers.unwrittenCount"
-          class="journal-review-page__ai-limit"
-          @login="loginForMoreAi"
-        />
 
         <div class="journal-review-page__book-wrap" aria-label="Развороты журнала">
           <QuestionnaireBook
@@ -89,13 +81,14 @@
             :fill-by-page-id="EMPTY_FILL_MAP"
             :pending-element-ids="EMPTY_ELEMENT_IDS"
             :drop-enabled="false"
-            :fit-height="isDesktopViewport"
+            fit-height
             :zoom-enabled="true"
             crop-enabled
             pick-enabled
             ai-text-edit-enabled
             :text-issue-messages-by-page-id="textIssueMessagesByPageId"
             :ai-usage="store.aiUsage"
+            :show-view-toggle="false"
             @crop-photo="openCropEditor"
             @pick-photo="openPhotoPicker"
             @edit-ai-text="openAiTextEditor"
@@ -121,7 +114,7 @@
         <div class="journal-review-page__actions-right">
           <span v-if="missingPhotoCount > 0" class="journal-review-page__missing-photos-pill">
             <v-icon size="16">mdi-alert-outline</v-icon>
-            Не хватает {{ missingPhotoCount }} фото
+            {{ missingPhotoCount }} фото не на месте
           </span>
           <span v-if="aiTextProblems.length > 0" class="journal-review-page__missing-photos-pill">
             <v-icon size="16">mdi-text-box-remove-outline</v-icon>
@@ -135,7 +128,7 @@
             :loading="isSubmitting"
             @click="finish"
           >
-            Оформить заказ
+            {{ store.order?.paidAt ? 'Перейти к PDF' : store.order?.status === 'DRAFT' ? 'Оформить заказ' : 'К заказу' }}
             <v-icon end>mdi-arrow-right</v-icon>
           </v-btn>
         </div>
@@ -182,6 +175,7 @@
     <PhotoGalleryPickerDialog
       :open="pickerTarget !== null"
       :scope="galleryScope"
+      :cover-hint="pickerIsCover"
       @select="handlePickerSelect"
       @close="closePhotoPicker"
     />
@@ -221,7 +215,6 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { isAiTextElement, isPhotoElement } from '@/modules/editor/models'
 import type { AiTextPlaceholder, LengthConstraint, PhotoFitMode } from '@/modules/editor/models'
 import { A4_PAGE_HEIGHT, A4_PAGE_WIDTH } from '@/modules/editor/constants/page.constants'
@@ -230,10 +223,17 @@ import { computePhotoPageVisibleArea, type PhotoCropState } from '@/modules/edit
 import { useAuthStore } from '@/stores/auth.store'
 import AuthModal from '@/components/auth/AuthModal.vue'
 import AuthPromptModal from '@/components/auth/AuthPromptModal.vue'
+import ConstructorTopMeta from '../components/ConstructorTopMeta.vue'
 import { useOrderBuilderStore } from '../stores/order-builder.store'
+import { ensureOrderForRoute } from '../utils/ensure-order-for-route.util'
+import { journalDraftLimitMessage } from '../utils/journal-draft-limit.util'
 import { getGalleryScope } from '../utils/photo-gallery-scope.util'
-import { materializeCanvasData } from '../utils/merge-placeholder-element.util'
-import { collectPhotoSlotPreview, countEmptyPhotoSlots } from '../utils/missing-photos.util'
+import {
+  collectPhotoSlotPreview,
+  countEmptyPhotoSlots,
+  hasMissingCustomerPhotos,
+  presentCustomerPages,
+} from '../utils/missing-photos.util'
 import {
   buildAiTextFitContext,
   collectAiTextFitProblems,
@@ -245,7 +245,6 @@ import MissingPhotosModal from '../components/MissingPhotosModal.vue'
 import PhotoCropModal from '../components/PhotoCropModal.vue'
 import PhotoGalleryPickerDialog from '../components/PhotoGalleryPickerDialog.vue'
 import AiTextEditModal from '../components/AiTextEditModal.vue'
-import AiLimitNotice from '../components/AiLimitNotice.vue'
 import { answerMapOf, buildAiTextMarkers, mergeTextIssueMessages } from '../utils/draft-ai-texts.util'
 
 // Stable empty instances — QuestionnaireBook's fill-badge/pulse/pending-AI props don't apply on
@@ -276,21 +275,10 @@ const galleryScope = computed(() => getGalleryScope(store))
 const isLoading = ref(true)
 const loadErrorMessage = ref<string | null>(null)
 
-/** Mirrors PhotoUploadPage.vue's/QuestionnairePage.vue's own ensureOrderLoaded 1-1: a local draft
- * only exists once the user has already gone through CreateOrderPage in this session — a cold URL
- * hit for a guest has nothing to load. */
+/** A guest `local-*` URL is restored from localStorage after a reload. A real order is fetched
+ * from the server. */
 async function ensureOrderLoaded(): Promise<void> {
-  if (store.order?.id === orderId.value) {
-    return
-  }
-
-  if (orderId.value.startsWith('local-')) {
-    throw new Error(
-      'Черновик заказа был потерян (например, из-за обновления страницы) — начните заново.',
-    )
-  }
-
-  await store.loadOrder(orderId.value)
+  await ensureOrderForRoute(orderId.value, store)
 }
 
 async function load(): Promise<void> {
@@ -306,6 +294,7 @@ async function load(): Promise<void> {
     // update after signing in), then any cover line still on its placeholder (e.g. the cover
     // template was swapped after the questionnaire). Both skip what's already written, so this is
     // normally a no-op.
+    if (store.order.layoutExports) return
     void store.generateAiTextsForAnswers([]).then(() => store.generateJournalAiTexts())
   } catch (err: unknown) {
     loadErrorMessage.value = err instanceof Error ? err.message : 'Не удалось загрузить страницу.'
@@ -314,13 +303,7 @@ async function load(): Promise<void> {
   }
 }
 
-const canvasDataByPageId = computed(() => {
-  const map = new Map<string, ReturnType<typeof materializeCanvasData>>()
-  for (const page of store.order?.journalPages ?? []) {
-    map.set(page.id, materializeCanvasData(normalizeCanvasData(page.pageSnapshot), page.placeholderValues))
-  }
-  return map
-})
+const canvasDataByPageId = computed(() => presentCustomerPages(store.order?.journalPages ?? []))
 
 const missingPhotoCount = computed(() =>
   countEmptyPhotoSlots(collectPhotoSlotPreview(store.order?.journalPages ?? [])),
@@ -358,17 +341,6 @@ const textIssueMessagesByPageId = computed(() =>
   mergeTextIssueMessages(aiTextProblemsByPageId.value, aiMarkers.value.messagesByPageId),
 )
 
-/** A guest at the cap signs in for the customer allowance — draft generation is counted per
- * account as soon as the request carries a token, so a fresh count is all it takes; whatever is
- * still missing then gets written right away. */
-async function loginForMoreAi(): Promise<void> {
-  if (await requireAuth('Войдите, чтобы получить больше ИИ-генераций', true)) {
-    await store.refreshAiUsage()
-    await store.generateAiTextsForAnswers([])
-    await store.generateJournalAiTexts()
-  }
-}
-
 function pluralBlocks(n: number): string {
   const mod10 = n % 10
   const mod100 = n % 100
@@ -376,27 +348,41 @@ function pluralBlocks(n: number): string {
 }
 
 function goToPreviousStep(): void {
+  if (store.order?.layoutExports) {
+    goToStep(5)
+    return
+  }
   void router.push({ name: 'order-questionnaire', params: { orderId: orderId.value } })
 }
 
-/** The mobile stepper's own click-to-jump (see .journal-review-page__stepper) — only ever called
- * for an already-completed step (< 4 here), never the active/future ones. */
+/** The mobile stepper's own click-to-jump (see .journal-review-page__stepper). Step 1 is never
+ * clickable: the draft already exists, and the journal type is that draft's foundation. */
 // Whether every required placeholder in the journal (photo AND text/AI-text) is filled — the same
 // client-side check `getSubmitValidationError` runs before checkout, reused here to decide whether
 // Оплата is safe to jump to directly from the mobile stepper.
 const contentComplete = computed(() => store.order != null && store.getSubmitValidationError() === null)
 
-/** Gates the mobile stepper's click-to-jump for a step AHEAD of this one (behind is always
- * allowed — see the template) — a step only becomes clickable once its own prerequisite content
- * actually exists, so jumping ahead can never land on a broken/empty page. */
+/** Gates the mobile stepper's click-to-jump for a step AHEAD of this one — a step only becomes
+ * clickable once its own prerequisite content actually exists, so jumping ahead can never land
+ * on a broken/empty page. Step 1 is intentionally absent: the journal type can't be revisited. */
+const photosComplete = computed(() => {
+  const pages = store.order?.journalPages ?? []
+  return pages.length > 0 && !hasMissingCustomerPhotos(pages)
+})
+
 function isStepReachable(step: number): boolean {
-  return step === 5 && contentComplete.value
+  return step === 5 && photosComplete.value && contentComplete.value
+}
+
+function isStepperStepClickable(step: number): boolean {
+  if (step === 1 || step === 4 || (step === 3 && store.order?.layoutExports)) {
+    return false
+  }
+  return step < 4 || isStepReachable(step)
 }
 
 function goToStep(step: number): void {
-  if (step === 1) {
-    void router.push({ name: 'create-order' })
-  } else if (step === 2) {
+  if (step === 2) {
     void router.push({ name: 'order-photo-upload', params: { orderId: orderId.value } })
   } else if (step === 3) {
     void router.push({ name: 'order-questionnaire', params: { orderId: orderId.value } })
@@ -504,6 +490,12 @@ async function handleCropSave(crop: PhotoCropState): Promise<void> {
 // ---------------------------------------------------------------------------
 
 const pickerTarget = ref<{ journalPageId: string; elementId: string } | null>(null)
+
+const pickerIsCover = computed(
+  () =>
+    store.order?.journalPages.find((page) => page.id === pickerTarget.value?.journalPageId)?.slotType ===
+    'COVER',
+)
 
 function openPhotoPicker(journalPageId: string, elementId: string): void {
   pickerTarget.value = { journalPageId, elementId }
@@ -686,7 +678,7 @@ async function finish(): Promise<void> {
   isSubmitting.value = true
   try {
     const missingPhotoPages = collectPhotoSlotPreview(store.order?.journalPages ?? [])
-    if (missingPhotoPages.some((page) => page.slots.some((slot) => !slot.url))) {
+    if (missingPhotoPages.length > 0) {
       missingPhotosModalOpen.value = true
       return
     }
@@ -707,14 +699,22 @@ async function finish(): Promise<void> {
     }
 
     // Checkout is a real backend order's page (`requiresAuth`) — a guest's local draft has to
-    // become one first, same as JournalPageEditorPage.vue's own "Оформить заказ" flow.
+    // become one first.
     if (store.isLocalDraft) {
       const authenticated = await requireAuth()
       if (!authenticated) {
         return
       }
       try {
-        await store.adoptAllGuestDrafts()
+        const adoption = await store.adoptAllGuestDrafts()
+        if (store.isLocalDraft) {
+          submitErrorMessage.value = journalDraftLimitMessage({
+            mode: 'user',
+            limit: adoption.limit,
+            keptInBrowser: adoption.adopted > 0 && adoption.leftover > 0,
+          })
+          return
+        }
       } catch {
         submitErrorMessage.value =
           store.orderError ?? 'Не удалось перенести журнал в аккаунт. Попробуйте ещё раз.'
@@ -744,31 +744,15 @@ function continueDespiteOverflow(): void {
   void finish()
 }
 
-// Same threshold as the `tablet-up` SCSS mixin (`$breakpoint-tablet-min: 768px`) — the book only
-// gets height-bound (see QuestionnaireBook.vue's `fitHeight` prop) above it, so the page fits one
-// screen with no scroll on desktop; below it, the book keeps its normal width-driven sizing and
-// the page scrolls like every other step, since there's no room left to shrink it into.
-const isDesktopViewport = ref(true)
-let desktopMediaQuery: MediaQueryList | null = null
-
-function updateIsDesktopViewport(): void {
-  isDesktopViewport.value = desktopMediaQuery?.matches ?? true
-}
-
 onMounted(() => {
   void load()
   void store.refreshAiUsage()
-
-  desktopMediaQuery = window.matchMedia('(min-width: 768px)')
-  updateIsDesktopViewport()
-  desktopMediaQuery.addEventListener('change', updateIsDesktopViewport)
 
   document.fonts.addEventListener('loadingdone', bumpFontLoadEpoch)
   void document.fonts.ready.then(bumpFontLoadEpoch)
 })
 
 onBeforeUnmount(() => {
-  desktopMediaQuery?.removeEventListener('change', updateIsDesktopViewport)
   document.fonts.removeEventListener('loadingdone', bumpFontLoadEpoch)
 })
 </script>
@@ -786,17 +770,26 @@ onBeforeUnmount(() => {
 }
 
 .journal-review-page {
-  min-height: 100vh;
   display: flex;
   flex-direction: column;
   background-color: $bg-elevated;
+  // One viewport, book included: the journal is height-bound (`fit-height` on QuestionnaireBook)
+  // and on mobile page mode enlarges into whatever vertical room is left under the title. A
+  // scrolling page would leave that room unused and the spread at its small width-driven size.
+  // 100vh first, then 100dvh — the latter tracks the visible screen when the mobile URL bar shows.
+  min-height: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 
-  // Locked to exactly one viewport on desktop (no scroll — see QuestionnaireBook.vue's
-  // `fitHeight`, which the book below shrinks into) — mobile keeps the natural min-height/scroll
-  // flow above, since there's no spare room left there to shrink the book into instead.
-  @include tablet-up {
-    height: 100vh;
-    overflow: hidden;
+  // Same light grey as the desktop page. The shared rule above is white, and on a phone that
+  // white fills the whole screen; desktop reads as $bg-primary (the app surface behind the book).
+  @include mobile-only {
+    background-color: $bg-primary;
+  }
+
+  @include tablet-only {
+    background-color: $bg-primary;
   }
 }
 
@@ -813,6 +806,8 @@ onBeforeUnmount(() => {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .journal-review-page__topbar-inner {
@@ -877,6 +872,9 @@ onBeforeUnmount(() => {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .journal-review-page__stepper-item {
@@ -895,6 +893,9 @@ onBeforeUnmount(() => {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -951,6 +952,9 @@ onBeforeUnmount(() => {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .journal-review-page__stepper-label {
@@ -967,22 +971,22 @@ onBeforeUnmount(() => {
   .journal-review-page__stepper-item--done & {
     color: $text-secondary;
   }
+
+  @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 .journal-review-page__main {
   flex: 1;
   min-height: 0;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
   padding-block: $spacing-8;
 
   @include mobile-only {
-    padding-block: $spacing-6;
-  }
-
-  @include tablet-up {
-    align-items: stretch;
-    overflow: hidden;
+    padding-block: $spacing-6 $spacing-3;
   }
 }
 
@@ -992,23 +996,27 @@ onBeforeUnmount(() => {
   margin-inline: auto;
   width: 100%;
 
-  @include tablet-up {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+
+  @include mobile-only {
+    padding-inline: $spacing-2;
   }
 }
 
 .journal-review-page__intro {
+  flex-shrink: 0;
   margin-bottom: $spacing-12;
   text-align: center;
 
   @include mobile-only {
-    margin-bottom: $spacing-8;
+    margin-bottom: $spacing-2;
   }
 
   @include tablet-up {
-    flex-shrink: 0;
     margin-bottom: $spacing-6;
   }
 }
@@ -1017,10 +1025,6 @@ onBeforeUnmount(() => {
 // (both say "step 4 of 5"), same reasoning as QuestionnairePage.vue's own eyebrow removal.
 .journal-review-page__eyebrow {
   margin: 0 0 $spacing-2;
-
-  @include mobile-only {
-    display: none;
-  }
 }
 
 .journal-review-page__title {
@@ -1035,6 +1039,8 @@ onBeforeUnmount(() => {
     line-height: 1.15 !important;
     margin-bottom: $spacing-1 !important;
   }
+
+  @include tablet-step-heading;
 }
 
 .journal-review-page__subtitle {
@@ -1045,21 +1051,15 @@ onBeforeUnmount(() => {
     font-size: $font-size-caption !important;
     line-height: 1.3;
   }
-}
 
-.journal-review-page__ai-limit {
-  max-width: 720px;
-  margin: 0 auto $spacing-6;
+  @include tablet-step-description;
 }
 
 .journal-review-page__book-wrap {
   width: 100%;
-
-  @include tablet-up {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-  }
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }
 
 .journal-review-page__actions {
@@ -1068,6 +1068,12 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(12px);
   border-top: 1px solid $border-light;
   padding-block: $spacing-4;
+
+  @include tablet-landscape-actions;
+
+  @include mobile-only {
+    background: $bg-primary;
+  }
 }
 
 .journal-review-page__actions-inner {
@@ -1119,6 +1125,67 @@ onBeforeUnmount(() => {
     .v-icon {
       display: none;
     }
+  }
+}
+
+@include tablet-only {
+  .journal-review-page__main {
+    padding-block: $spacing-4 $spacing-3;
+  }
+
+  .journal-review-page__intro {
+    margin-bottom: $spacing-3;
+  }
+
+  .journal-review-page__title {
+    margin-bottom: $spacing-1 !important;
+  }
+}
+
+@include tablet-only {
+  .journal-review-page__container {
+    max-width: none;
+    flex-direction: row;
+    align-items: stretch;
+    gap: $spacing-8;
+  }
+
+  .journal-review-page__intro {
+    order: 2;
+    flex: 0 1 280px;
+    margin: 0;
+    text-align: left;
+    align-self: center;
+  }
+
+  .journal-review-page__book-wrap {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .journal-review-page__subtitle {
+    margin-inline: 0;
+  }
+}
+
+@include tablet-landscape {
+  .journal-review-page__btn-back,
+  .journal-review-page__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
+  }
+}
+
+@include touch-from-tablet {
+  .journal-review-page__btn-back,
+  .journal-review-page__btn-next,
+  .journal-review-page__missing-photos-pill {
+    min-height: 44px;
+  }
+
+  .journal-review-page__actions {
+    padding-bottom: calc(#{$spacing-4} + env(safe-area-inset-bottom, 0px));
   }
 }
 </style>

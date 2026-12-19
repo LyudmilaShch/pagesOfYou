@@ -1,5 +1,8 @@
+import { assertOrderEditable } from './assert-order-editable';
+import { PdfExportService } from '../pdf-export/pdf-export.service';
 import {
   BadRequestException,
+  GoneException,
   Injectable,
   Logger,
   NotFoundException,
@@ -9,6 +12,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   DeliveryMethod,
   JournalSpreadLayout,
+  OrderFulfillment,
   OrderStatus,
   PageType,
   PlaceholderSource,
@@ -22,6 +26,7 @@ import { MIN_JOURNAL_SPREADS } from '../../shared/constants/journal.constants';
 import { normalizeCanvasData } from '../../shared/types/canvas-data.types';
 import type { CanvasAiTextPlaceholder, CanvasLeafElement, CanvasTextPlaceholder } from '../../shared/types/canvas-data.types';
 import { findAiTextGroupOf, flattenTree, groupAiTextLeaves } from '../../shared/utils/element-tree.util';
+import { readPhotoPlaceholderUrl, samePhotoUrl, stripPhotoUrlFromElements } from '../../shared/utils/strip-photo-url.util';
 import {
   compactListEntries,
   findListSettings,
@@ -35,7 +40,13 @@ import {
   collectJournalTexts,
 } from '../../shared/utils/ai-prompt-context.util';
 import { AiTextGenerationService } from '../ai-text-generation/ai-text-generation.service';
+import { StorageCleanupService } from '../storage-cleanup/storage-cleanup.service';
+import { availableUntil } from '../storage-cleanup/retention.rules';
 import { AiUsageService, type AiUsageKind } from '../ai-text-generation/ai-usage.service';
+import {
+  DEFAULT_MAX_JOURNAL_DRAFTS_USER,
+  JOURNAL_DRAFT_LIMIT_CODE,
+} from './journal-draft-limit';
 import { aiAnswersSignature } from '../../shared/utils/ai-answers-signature.util';
 import { calculateJournalPrice } from '../../shared/utils/pricing.util';
 import {
@@ -56,7 +67,7 @@ import type { CalculateDeliveryDto } from './dto/calculate-delivery.dto';
 import type { CreateDraftOrderDto, CreateOrderJournalPageDto } from './dto/create-draft-order.dto';
 import type { RemoveJournalSpreadsDto } from './dto/remove-journal-spreads.dto';
 import type { ReorderJournalSpreadsDto } from './dto/reorder-journal-spreads.dto';
-import type { SaveJournalPageCanvasDto } from './dto/save-journal-page-canvas.dto';
+import type { StripJournalPhotoDto } from './dto/strip-journal-photo.dto';
 import type { SetJournalPageTemplateDto } from './dto/set-journal-page-template.dto';
 import type { UpsertPlaceholdersDto } from './dto/upsert-placeholders.dto';
 import type {
@@ -67,6 +78,7 @@ import type {
 const MAGAZINE_PAGE_SUMMARY = {
   id: true,
   name: true,
+  description: true,
   pageType: true,
   previewImage: true,
   isRequired: true,
@@ -83,6 +95,10 @@ const ORDER_INCLUDE = {
       oldPrice: true,
       includedSpreads: true,
       pricePerExtraFourPages: true,
+      layoutPrice: true,
+      printPrice: true,
+      layoutPricePerExtraSpread: true,
+      printPricePerExtraSpread: true,
     },
   },
   promoCode: {
@@ -148,6 +164,8 @@ export class OrdersService {
     private readonly config: ConfigService,
     private readonly aiTextGeneration: AiTextGenerationService,
     private readonly aiUsage: AiUsageService,
+    private readonly pdfExport: PdfExportService,
+    private readonly storageCleanup: StorageCleanupService,
   ) {}
 
   async createDraft(userId: string, dto: CreateDraftOrderDto) {
@@ -197,7 +215,20 @@ export class OrdersService {
 
     const totalPrice = calculateJournalPrice(magazineType, countSpreadSlots(journalSlots));
 
+    const settings = await this.prisma.platformSettings.findUnique({
+      where: { id: 'default' },
+      select: { maxJournalDraftsUser: true },
+    });
+    const draftLimit = settings?.maxJournalDraftsUser ?? DEFAULT_MAX_JOURNAL_DRAFTS_USER;
+
     const order = await this.prisma.$transaction(async (tx) => {
+      const openDrafts = await tx.order.count({
+        where: { userId, status: OrderStatus.DRAFT, deletedAt: null },
+      });
+      if (openDrafts >= draftLimit) {
+        throw new BadRequestException(JOURNAL_DRAFT_LIMIT_CODE);
+      }
+
       const created = await tx.order.create({
         data: {
           userId,
@@ -307,13 +338,28 @@ export class OrdersService {
             take: 2,
             select: { id: true, slotType: true, pageSnapshot: true, placeholderValues: true },
           },
+          payments: { select: { id: true }, take: 1 },
         },
       }),
       this.prisma.order.count({ where: { userId, deletedAt: null } }),
     ]);
 
     return {
-      items: items.map((item) => this.withResolvedAssets(item)),
+      items: items.map((item) => {
+        const { payments, ...rest } = item;
+        return {
+          ...this.withResolvedAssets(rest),
+          availableUntil: availableUntil({
+            status: rest.status,
+            deletedAt: rest.deletedAt,
+            archivedAt: rest.archivedAt,
+            submittedAt: rest.submittedAt,
+            createdAt: rest.createdAt,
+            updatedAt: rest.updatedAt,
+            paymentCount: payments.length,
+          })?.toISOString() ?? null,
+        };
+      }),
       total,
       page,
       limit,
@@ -332,10 +378,7 @@ export class OrdersService {
     dto: UpsertPlaceholdersDto,
   ) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const journalPage = await this.prisma.journalPage.findFirst({
       where: { id: journalPageId, orderId },
@@ -355,6 +398,9 @@ export class OrdersService {
       // into `isFillableElement` itself, since that's also used for required-field/print-
       // completeness checks an ai-text-placeholder must stay excluded from (it's never directly
       // "required" — its content only ever comes from generation or this manual override).
+      if (order.layoutExports > 0 && element && element.type !== 'photo-placeholder' && 'questionKey' in element && element.questionKey) {
+        throw new BadRequestException('Ответы анкеты заблокированы после выгрузки PDF.');
+      }
       const isAiTextManualEdit = element?.type === 'ai-text-placeholder';
 
       if (!element || (!isFillableElement(element) && !isAiTextManualEdit)) {
@@ -427,9 +473,10 @@ export class OrdersService {
     dto: UpsertQuestionnaireAnswersDto,
   ) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
+    assertOrderEditable(order.status);
 
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+    if (order.layoutExports > 0) {
+      throw new BadRequestException('Анкета закрыта для изменений.');
     }
 
     const keys = dto.answers.map((input) => input.questionKey);
@@ -491,10 +538,7 @@ export class OrdersService {
    */
   async generateAiTextsForAnswers(orderId: string, userId: string, changedKeys: string[]) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     await this.generateAiTextForElements(orderId, { userId, changedKeys });
     return this.findOne(orderId, userId);
@@ -978,10 +1022,7 @@ export class OrdersService {
    */
   async generateJournalAiTexts(orderId: string, userId: string) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     try {
       const journalPages = await this.prisma.journalPage.findMany({
@@ -1090,9 +1131,7 @@ export class OrdersService {
    */
   async suggestListItems(orderId: string, userId: string, questionKey: string, requested: number) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const [questions, answers, journalPages] = await Promise.all([
       this.prisma.question.findMany({
@@ -1202,8 +1241,8 @@ export class OrdersService {
     return this.aiTextGeneration.buildPartRewriteContext(
       promptContext,
       parts.map((part) => ({
-        // Pages saved through the advanced editor keep their text in the snapshot itself (their
-        // PlaceholderValues are cleared — see saveJournalPageCanvas).
+        // A full-document save (the admin editor, and journals edited before the customer editor
+        // was removed) keeps the text in the snapshot itself and clears PlaceholderValues.
         text: textByElementId.get(part.id) || part.previewPlaceholderText?.trim() || '',
         hint: part.partHint ?? '',
         isTarget: part.id === target.id,
@@ -1225,10 +1264,7 @@ export class OrdersService {
     elementId: string,
   ): Promise<{ text: string }> {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const journalPage = await this.prisma.journalPage.findFirst({
       where: { id: journalPageId, orderId },
@@ -1293,45 +1329,123 @@ export class OrdersService {
   }
 
   /**
-   * Full-document save used by the advanced (per-element) journal page editor — unlike
-   * `upsertPlaceholders`, this is not restricted to fillable elements/value types. Once a page has
-   * gone through this path its `pageSnapshot` is the sole source of truth, so any prior
-   * `PlaceholderValue` diffs are cleared to avoid the simple mode re-applying stale overrides.
+   * Drops one gallery photo from the journal. The client sends only the URL: matching
+   * `defaultImageUrl` values are cleared inside each page snapshot (including soft-deleted
+   * spreads, so restoring one cannot bring the photo back), and PHOTO placeholder rows that
+   * point at the same file are deleted. No replacement document is accepted.
    */
-  async saveJournalPageCanvas(
-    orderId: string,
-    journalPageId: string,
-    userId: string,
-    dto: SaveJournalPageCanvasDto,
-  ) {
+  async stripJournalPhoto(orderId: string, userId: string, dto: StripJournalPhotoDto) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
+    assertOrderEditable(order.status);
 
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+    const url = dto.url.trim();
+    if (!url) {
+      throw new BadRequestException('Photo url is required.');
     }
 
-    const journalPage = await this.prisma.journalPage.findFirst({
-      where: { id: journalPageId, orderId },
+    const pages = await this.prisma.journalPage.findMany({
+      where: { orderId },
+      include: { placeholderValues: true },
     });
 
-    if (!journalPage) {
-      throw new NotFoundException('Journal page not found in this order.');
+    const writes: Prisma.PrismaPromise<unknown>[] = [];
+
+    for (const page of pages) {
+      const canvas = normalizeCanvasData(page.pageSnapshot);
+      const stripped = stripPhotoUrlFromElements(canvas.elements, url);
+      if (stripped.changed) {
+        writes.push(
+          this.prisma.journalPage.update({
+            where: { id: page.id },
+            data: {
+              pageSnapshot: { ...canvas, elements: stripped.elements } as unknown as Prisma.InputJsonValue,
+            },
+          }),
+        );
+      }
+
+      const placeholderIds = page.placeholderValues
+        .filter((value) => value.valueType === PlaceholderValueType.PHOTO)
+        .filter((value) => {
+          const photoUrl = readPhotoPlaceholderUrl(value.jsonValue);
+          return Boolean(photoUrl && samePhotoUrl(photoUrl, url));
+        })
+        .map((value) => value.id);
+
+      if (placeholderIds.length > 0) {
+        writes.push(
+          this.prisma.placeholderValue.deleteMany({
+            where: { id: { in: placeholderIds } },
+          }),
+        );
+      }
     }
 
-    const normalized = normalizeCanvasData(dto.canvasData);
-
-    await this.prisma.$transaction([
-      this.prisma.placeholderValue.deleteMany({ where: { journalPageId } }),
-      this.prisma.journalPage.update({
-        where: { id: journalPageId },
-        data: { pageSnapshot: normalized as unknown as Prisma.InputJsonValue },
-      }),
-    ]);
+    if (writes.length > 0) {
+      await this.prisma.$transaction(writes);
+    }
 
     return this.findOne(orderId, userId);
   }
 
-  async submit(orderId: string, userId: string) {
+
+  async downloadLayout(orderId: string, userId: string) {
+    const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
+    if (!order.paidAt) {
+      throw new BadRequestException('Выгрузка PDF недоступна.');
+    }
+    const pdf = await this.pdfExport.buildPdf(this.withResolvedAssets(order));
+    // Lock questionnaire answers only after a successful render.
+    const result = await this.prisma.order.updateMany({
+      where: {
+        id: orderId, userId, archivedAt: null, deletedAt: null,
+        paidAt: { not: null },
+      },
+      data: { layoutExports: { increment: 1 }, pdfGeneratedAt: new Date() },
+    });
+    if (!result.count) throw new BadRequestException('Выгрузка PDF недоступна.');
+    return pdf;
+  }
+
+  async reportLayoutIssue(orderId: string, userId: string, message: unknown, network: unknown, profile: unknown) {
+    if (typeof message !== 'string' || !message.trim() || message.length > 2000) {
+      throw new BadRequestException('Опишите проблему в пределах 2000 символов.');
+    }
+    if (typeof network !== 'string' || !network.trim() || network.length > 80 ||
+        typeof profile !== 'string' || !profile.trim() || profile.length > 250) {
+      throw new BadRequestException('Укажите название соцсети и ссылку на профиль или ник.');
+    }
+    const order = await this.getOwnedOrderOrThrow(orderId, userId);
+    if (!order.paidAt) throw new BadRequestException('Макет недоступен.');
+    const contact = { designerNetwork: network.trim(), designerProfile: profile.trim() };
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.order.updateMany({
+        where: {
+          id: orderId, userId, paidAt: { not: null }, archivedAt: null, deletedAt: null,
+          OR: [{ layoutIssue: null }, { layoutIssueResolved: true }],
+          layoutIssueAt: order.layoutIssueAt,
+        },
+        data: {
+          layoutIssue: message.trim(), layoutIssueNetwork: contact.designerNetwork,
+          layoutIssueProfile: contact.designerProfile, layoutIssueAt: new Date(), layoutIssueResolved: false,
+        },
+      });
+      if (!result.count) throw new BadRequestException('Обращение уже на рассмотрении.');
+      if (order.layoutIssue && order.layoutIssueResolved) {
+        await tx.orderEvent.create({
+          data: {
+            orderId, type: 'NOTE_ADDED', message: order.layoutIssue,
+            metadata: { layoutIssueResolved: true, submittedAt: order.layoutIssueAt?.toISOString() ?? null,
+              network: order.layoutIssueNetwork, profile: order.layoutIssueProfile },
+          },
+        });
+      }
+      await tx.user.update({ where: { id: userId }, data: contact });
+    });
+    return this.findOne(orderId, userId);
+  }
+
+  async submit(orderId: string, userId: string, mockPayment = false) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
 
     if (order.status !== OrderStatus.DRAFT) {
@@ -1354,14 +1468,23 @@ export class OrdersService {
       });
     }
 
-    if (!order.deliveryMethod) {
+    if (!order.fulfillment) {
+      throw new BadRequestException('Выберите макет или печать.');
+    }
+
+    if (order.fulfillment === OrderFulfillment.PRINT && !order.deliveryMethod) {
       throw new BadRequestException('Укажите способ и адрес доставки.');
     }
 
+    if (mockPayment !== (order.fulfillment === OrderFulfillment.LAYOUT)) {
+      throw new BadRequestException('Подтвердите готовность макета и оплату.');
+    }
+    const status = mockPayment ? OrderStatus.READY : OrderStatus.SUBMITTED;
     const submitted = await this.prisma.order.update({
-      where: { id: orderId },
+      where: { id: orderId, userId, status: OrderStatus.DRAFT, fulfillment: order.fulfillment, totalPrice: order.totalPrice, deletedAt: null, archivedAt: null },
       data: {
-        status: OrderStatus.SUBMITTED,
+        status,
+        ...(mockPayment ? { paidAt: new Date(), completedAt: new Date() } : {}),
         submittedAt: new Date(),
       },
       include: ORDER_INCLUDE,
@@ -1372,11 +1495,12 @@ export class OrdersService {
         orderId,
         type: 'SUBMITTED',
         actorId: userId,
-        metadata: { from: OrderStatus.DRAFT, to: OrderStatus.SUBMITTED },
+        metadata: { from: OrderStatus.DRAFT, to: status, mockPayment },
       },
     });
 
     this.logger.log(`Order submitted: ${orderId}`);
+    await this.storageCleanup.cleanupPlacedOrder(orderId);
     return this.withResolvedAssets(submitted);
   }
 
@@ -1386,10 +1510,10 @@ export class OrdersService {
    * user closes the manager, surfacing a banner/error if it doesn't add up yet. */
   async addJournalSpread(orderId: string, userId: string) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-
     if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+      throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
     }
+
 
     const templatePages = await this.prisma.magazinePage.findMany({
       where: { magazineTypeId: order.magazineTypeId, deletedAt: null },
@@ -1414,7 +1538,7 @@ export class OrdersService {
 
     const SPREADS_PER_ADD = 1;
     const newSpreadCount = countSpreadSlots(order.journalPages) + SPREADS_PER_ADD;
-    const totalPrice = calculateJournalPrice(order.magazineType, newSpreadCount);
+    const totalPrice = calculateJournalPrice(order.magazineType, newSpreadCount, order.fulfillment);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.journalPage.updateMany({
@@ -1468,10 +1592,7 @@ export class OrdersService {
     dto: ReorderJournalSpreadsDto,
   ) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const cover = order.journalPages.find((page) => page.slotType === PageType.COVER);
     const backCover = order.journalPages.find((page) => page.slotType === PageType.BACK_COVER);
@@ -1519,10 +1640,10 @@ export class OrdersService {
    * floor regardless. */
   async removeJournalSpreads(orderId: string, userId: string, dto: RemoveJournalSpreadsDto) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-
     if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+      throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
     }
+
 
     if (dto.spreadIds.length === 0) {
       throw new BadRequestException('No spreads to remove.');
@@ -1548,7 +1669,11 @@ export class OrdersService {
     const remainingPages = order.journalPages
       .filter((page) => !removeIdSet.has(page.id))
       .sort((a, b) => a.sortOrder - b.sortOrder);
-    const totalPrice = calculateJournalPrice(order.magazineType, remainingSpreadCount);
+    const totalPrice = calculateJournalPrice(
+      order.magazineType,
+      remainingSpreadCount,
+      order.fulfillment,
+    );
 
     await this.prisma.$transaction([
       this.prisma.journalPage.updateMany({
@@ -1573,10 +1698,10 @@ export class OrdersService {
    * the soft-delete, so photos/answers come back exactly as they were. */
   async restoreJournalSpread(orderId: string, userId: string, spreadId: string) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-
     if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
+      throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
     }
+
 
     const trashedPage = await this.prisma.journalPage.findFirst({
       where: { id: spreadId, orderId, deletedAt: { not: null } },
@@ -1591,7 +1716,7 @@ export class OrdersService {
     const insertSortOrder =
       backCoverIndex === -1 ? order.journalPages.length : order.journalPages[backCoverIndex].sortOrder;
     const newSpreadCount = countSpreadSlots(order.journalPages) + 1;
-    const totalPrice = calculateJournalPrice(order.magazineType, newSpreadCount);
+    const totalPrice = calculateJournalPrice(order.magazineType, newSpreadCount, order.fulfillment);
 
     await this.prisma.$transaction([
       this.prisma.journalPage.updateMany({
@@ -1633,10 +1758,7 @@ export class OrdersService {
     dto: SetJournalPageTemplateDto,
   ) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
-
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Only draft orders can be edited.');
-    }
+    assertOrderEditable(order.status);
 
     const journalPage = await this.prisma.journalPage.findFirst({
       where: { id: journalPageId, orderId },
@@ -1754,6 +1876,53 @@ export class OrdersService {
     });
 
     return this.withResolvedAssets(cancelled);
+  }
+
+  /** Last constructor step — «Только макет» or «С печатью». Stores the exact journal price
+   * for that choice and reprices a percent promo against it. A PDF layout does not keep a
+   * delivery charge. */
+  async setFulfillment(orderId: string, userId: string, fulfillment: OrderFulfillment) {
+    const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
+
+    if (order.status !== OrderStatus.DRAFT) {
+      throw new BadRequestException('Вариант можно выбрать только у черновика.');
+    }
+
+    const quoteTotal = calculateJournalPrice(
+      order.magazineType,
+      countSpreadSlots(order.journalPages),
+      fulfillment,
+    );
+
+    const promo = order.promoCodeId
+      ? await this.prisma.promoCode.findUnique({ where: { id: order.promoCodeId } })
+      : null;
+    const discountAmount = promo
+      ? Math.min(quoteTotal, this.discountFor(quoteTotal, promo))
+      : order.discountAmount;
+
+    const updated = await this.prisma.order.update({
+      where: { id: orderId },
+      data: {
+        fulfillment,
+        totalPrice: quoteTotal,
+        discountAmount,
+        ...(fulfillment === OrderFulfillment.LAYOUT ? { deliveryPrice: null } : {}),
+      },
+      include: ORDER_INCLUDE,
+    });
+
+    return this.withResolvedAssets(updated);
+  }
+
+  private discountFor(
+    itemPrice: number,
+    promo: { discountPercent: number | null; discountAmount: Prisma.Decimal | null },
+  ): number {
+    if (promo.discountPercent != null) {
+      return Math.round((itemPrice * promo.discountPercent) / 100);
+    }
+    return Number(promo.discountAmount ?? 0);
   }
 
   /** Checkout step — stubbed CDEK: a fixed price/eta per delivery method, no real carrier API
@@ -1980,6 +2149,12 @@ export class OrdersService {
 
     if (!order) {
       throw new NotFoundException('Order not found.');
+    }
+
+    if (order.archivedAt) {
+      throw new GoneException(
+        'Срок хранения истёк. Журнал недоступен — в истории осталась только обложка.',
+      );
     }
 
     return order as OrderWithDetails;

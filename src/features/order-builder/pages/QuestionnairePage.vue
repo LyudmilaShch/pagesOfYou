@@ -17,11 +17,7 @@
       <div class="questionnaire-page__topbar-inner">
         <router-link to="/" class="questionnaire-page__brand">Вау, ми!</router-link>
 
-        <div class="questionnaire-page__steps-label" aria-label="Шаг 3 из 5">
-          <span class="questionnaire-page__steps-current">3</span>
-          <span class="questionnaire-page__steps-sep">/</span>
-          <span class="questionnaire-page__steps-total">5</span>
-        </div>
+        <ConstructorTopMeta />
       </div>
     </header>
 
@@ -30,10 +26,11 @@
     </div>
 
     <!-- Mobile-only stepper — same 5 steps as .questionnaire-page__steps-label above, just a fuller
-         visual (desktop keeps the thin progress bar instead). This page is always step 3. Steps
-         behind (< 3) are always clickable; steps ahead are clickable too, but only once
-         `isStepReachable` confirms their own prerequisite content actually exists — so jumping
-         ahead can never land on a broken/empty page. -->
+         visual (desktop keeps the thin progress bar instead). This page is always step 3. Step 2
+         is clickable; step 1 (journal type) stays locked because the draft already exists and the
+         type is the journal's foundation. Steps ahead are clickable only once `isStepReachable`
+         confirms their own prerequisite content actually exists — so jumping ahead can never land
+         on a broken/empty page. -->
     <ol class="questionnaire-page__stepper" aria-label="Шаг 3 из 5: Анкета">
       <li
         v-for="step in ORDER_STEPS"
@@ -46,7 +43,7 @@
         }"
       >
         <button
-          v-if="step.step !== 3 && (step.step < 3 || isStepReachable(step.step))"
+          v-if="isStepperStepClickable(step.step)"
           type="button"
           class="questionnaire-page__stepper-btn"
           :aria-label="`Перейти к шагу «${step.label}»`"
@@ -59,7 +56,10 @@
           <span class="questionnaire-page__stepper-label">{{ step.label }}</span>
         </button>
         <template v-else>
-          <span class="questionnaire-page__stepper-node">{{ step.step }}</span>
+          <span class="questionnaire-page__stepper-node">
+            <v-icon v-if="step.step < 3" size="10">mdi-check</v-icon>
+            <template v-else>{{ step.step }}</template>
+          </span>
           <span class="questionnaire-page__stepper-label">{{ step.label }}</span>
         </template>
       </li>
@@ -74,6 +74,9 @@
              progress, same pattern as PhotoUploadPage.vue's own intro-mobile). -->
         <div class="questionnaire-page__book-column" aria-label="Развороты журнала">
           <QuestionnaireBook
+            ref="bookRef"
+            :fit-height="isTablet"
+            :hide-nav="isTablet"
             :pages="store.order?.journalPages ?? []"
             :canvas-data-by-page-id="canvasDataByPageId"
             :focus-page-id="focusPageId"
@@ -87,13 +90,38 @@
             :ai-usage="store.aiUsage"
             @edit-ai-text="openAiTextEditor"
             @regenerate-ai-text="handleRegenerateAiText"
-          />
+            @update:viewing="bookViewing = $event"
+          >
+            <template #nav-overlay>
+              <button
+                v-if="isTablet"
+                type="button"
+                class="questionnaire-page__book-arrow questionnaire-page__book-arrow--prev"
+                aria-label="Предыдущая страница"
+                :disabled="!bookViewing || bookViewing.index <= 0"
+                @click="bookRef?.flip('prev')"
+              >
+                <v-icon size="18">mdi-chevron-left</v-icon>
+              </button>
+              <button
+                v-if="isTablet"
+                type="button"
+                class="questionnaire-page__book-arrow questionnaire-page__book-arrow--next"
+                aria-label="Следующая страница"
+                :disabled="!bookViewing || bookViewing.index >= bookViewing.total - 1"
+                @click="bookRef?.flip('next')"
+              >
+                <v-icon size="18">mdi-chevron-right</v-icon>
+              </button>
+            </template>
+          </QuestionnaireBook>
         </div>
 
         <!-- Mobile-only — static title/description (not the per-question one below, which stays
              desktop-only) plus a "Ваши вопросы" fill progress, same pattern as PhotoUploadPage.vue's
              own .photo-upload-page__intro-mobile/.photo-upload-page__mobile-stats. -->
         <header class="questionnaire-page__intro-mobile">
+          <p class="questionnaire-page__eyebrow text-caption text-secondary">Шаг 3 из 5 — Анкета</p>
           <h1 class="questionnaire-page__title text-h3">Заполните анкету журнала</h1>
           <p class="questionnaire-page__subtitle text-body text-secondary">
             Ответьте на несколько вопросов — мы используем ваши ответы, чтобы подготовить тексты и
@@ -123,14 +151,13 @@
             <AiLimitNotice
               v-if="store.isAiFillCapReached"
               :is-guest="isGuest"
-              :unwritten-count="aiMarkers.unwrittenCount"
               class="questionnaire-page__ai-limit"
               @login="loginForMoreAi"
             />
 
             <div v-if="currentStep" :key="currentStep.journalPageId" class="questionnaire-page__question">
               <header class="questionnaire-page__intro">
-                <p class="questionnaire-page__eyebrow text-caption text-secondary">Шаг 3 — Анкета</p>
+                <p class="questionnaire-page__eyebrow text-caption text-secondary">Шаг 3 из 5 — Анкета</p>
                 <h1 class="questionnaire-page__title text-h3">{{ currentStepLabel }}</h1>
               </header>
 
@@ -297,10 +324,10 @@
           v-if="missingPhotoCount > 0"
           type="button"
           class="questionnaire-page__missing-photos-pill"
-          @click="missingPhotosModalOpen = true"
+          @click="openMissingPhotosFromBadge"
         >
           <v-icon size="16">mdi-alert-outline</v-icon>
-          Не хватает {{ missingPhotoCount }} фото
+          {{ missingPhotoCount }} фото не на месте
         </button>
       </div>
 
@@ -357,6 +384,15 @@
       @continue="continueAfterPhotosFilled"
     />
 
+    <IncompletePhotosModal
+      :open="emptySlotsModalOpen"
+      :pages="missingPhotoPages"
+      variant="upload"
+      @close="emptySlotsModalOpen = false"
+      @select="goToPhotoUpload"
+      @upload="goToPhotoUpload()"
+    />
+
     <AuthPromptModal
       :open="authModal.prompt"
       :message="authModal.message"
@@ -370,6 +406,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { useViewport } from '@/composables/useViewport'
 import { useRoute, useRouter } from 'vue-router'
 
 import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
@@ -382,22 +419,22 @@ import {
   toListEntries,
   type ListAnswerEntry,
 } from '../utils/list-answer.util'
+import { listAnswerRowCount } from '../utils/sync-answers-to-placeholders.util'
 import type { AiTextPlaceholder, LengthConstraint } from '@/modules/editor/models'
 import { flattenTree } from '@/modules/editor/utils/element-tree.util'
 import { catalogApi } from '../api/catalog.api'
+import ConstructorTopMeta from '../components/ConstructorTopMeta.vue'
 import { useOrderBuilderStore } from '../stores/order-builder.store'
+import { ensureOrderForRoute } from '../utils/ensure-order-for-route.util'
 import { getGalleryScope } from '../utils/photo-gallery-scope.util'
-import { getJournalPageDisplayName } from '../utils/journal-structure.util'
+import { getJournalPageDisplayName, tocEntriesForPage } from '../utils/journal-structure.util'
 import {
   buildQuestionnaireFlow,
   isQuestionAnswered,
   type QuestionnaireFlow,
   type QuestionnaireStep,
 } from '../utils/questionnaire.util'
-import {
-  materializeCanvasData,
-  type LocalPlaceholderDraft,
-} from '../utils/merge-placeholder-element.util'
+import { type LocalPlaceholderDraft } from '../utils/merge-placeholder-element.util'
 import type { Question } from '../types/question.types'
 import type { QuestionAnswer, QuestionAnswerJsonValue } from '../types/order.types'
 import QuestionImageField from '../components/questionnaire/QuestionImageField.vue'
@@ -407,8 +444,15 @@ import QuestionnaireBook from '../components/questionnaire/QuestionnaireBook.vue
 import AiTextEditModal from '../components/AiTextEditModal.vue'
 import { buildAiTextFitContext } from '../utils/ai-text-overflow.util'
 import type { AiTextFitContext } from '@/modules/editor/utils/ai-text-capacity.util'
+import IncompletePhotosModal from '../components/IncompletePhotosModal.vue'
 import MissingPhotosModal from '../components/MissingPhotosModal.vue'
-import { collectPhotoSlotPreview, countEmptyPhotoSlots } from '../utils/missing-photos.util'
+import {
+  collectPhotoSlotPreview,
+  countEmptyPhotoSlots,
+  hasMissingCustomerPhotos,
+  presentCustomerPageCanvas,
+  presentCustomerPages,
+} from '../utils/missing-photos.util'
 import AiLimitNotice from '../components/AiLimitNotice.vue'
 import AuthModal from '@/components/auth/AuthModal.vue'
 import AuthPromptModal from '@/components/auth/AuthPromptModal.vue'
@@ -439,12 +483,9 @@ const ORDER_STEPS = [
 ]
 
 // Same threshold as the `mobile-only` SCSS mixin (`$breakpoint-mobile-max: 767px`).
-const isMobileViewport = ref(false)
-let mobileMediaQuery: MediaQueryList | null = null
-
-function updateIsMobileViewport(): void {
-  isMobileViewport.value = mobileMediaQuery?.matches ?? false
-}
+const { isMobile: isMobileViewport, isTablet } = useViewport()
+const bookRef = ref<InstanceType<typeof QuestionnaireBook> | null>(null)
+const bookViewing = ref<{ index: number; total: number; label: string } | null>(null)
 
 const isLoading = ref(true)
 const loadErrorMessage = ref<string | null>(null)
@@ -463,21 +504,10 @@ interface LocalAnswer {
 
 const answers = reactive<Record<string, LocalAnswer>>({})
 
-/** Mirrors JournalPageEditorPage.vue's ensureOrderLoaded 1-1: a local draft only exists once the
- * user has already gone through CreateOrderPage in this session — a cold URL hit for a guest has
- * nothing to load. */
+/** A guest `local-*` URL is restored from localStorage after a reload. A real order is fetched
+ * from the server. */
 async function ensureOrderLoaded(): Promise<void> {
-  if (store.order?.id === orderId.value) {
-    return
-  }
-
-  if (orderId.value.startsWith('local-')) {
-    throw new Error(
-      'Черновик заказа был потерян (например, из-за обновления страницы) — начните заново.',
-    )
-  }
-
-  await store.loadOrder(orderId.value)
+  await ensureOrderForRoute(orderId.value, store)
 }
 
 function seedAnswersFromOrder(): void {
@@ -500,6 +530,10 @@ async function load(): Promise<void> {
       throw new Error('Заказ не найден.')
     }
 
+    if (order.layoutExports) {
+      await router.replace({ name: 'order-review', params: { orderId: order.id } })
+      return
+    }
     seedAnswersFromOrder()
 
     const questions: Question[] = await catalogApi.getQuestions(order.magazineTypeId)
@@ -878,7 +912,7 @@ const currentAffectedPageIds = computed<Set<string>>(() => {
 const focusOverridePageId = ref<string | null>(null)
 const focusPageId = computed<string | null>(() => focusOverridePageId.value ?? currentStep.value?.journalPageId ?? null)
 
-// Mirrors JournalStructurePanel.vue's/QuestionnaireBook.vue's own numbering: only SPREAD slots get
+// Same numbering as QuestionnaireBook.vue: only SPREAD slots get
 // a running count, COVER/BACK_COVER get their fixed label instead.
 const currentStepLabel = computed(() => {
   const step = currentStep.value
@@ -919,9 +953,8 @@ const allRequiredAnswered = computed(() =>
 // above): "Продолжить" still finishes the questionnaire either way, `finish()` itself is what
 // opens MissingPhotosModal.vue if this is still non-zero at that point. Reuses the exact same
 // check as that gate so the two never disagree about what counts as "missing".
-const missingPhotoCount = computed(() =>
-  countEmptyPhotoSlots(collectPhotoSlotPreview(store.order?.journalPages ?? [])),
-)
+const missingPhotoPages = computed(() => collectPhotoSlotPreview(store.order?.journalPages ?? []))
+const missingPhotoCount = computed(() => countEmptyPhotoSlots(missingPhotoPages.value))
 
 const fillByPageId = computed(() => {
   const map = new Map<string, { answered: number; total: number }>()
@@ -937,13 +970,7 @@ const fillByPageId = computed(() => {
 
 // Base layer — only from store.order (confirmed placeholderValues), recomputed whole only when a
 // real autosave lands, not on every keystroke.
-const baseCanvasByPageId = computed(() => {
-  const map = new Map<string, ReturnType<typeof materializeCanvasData>>()
-  for (const page of store.order?.journalPages ?? []) {
-    map.set(page.id, materializeCanvasData(normalizeCanvasData(page.pageSnapshot), page.placeholderValues))
-  }
-  return map
-})
+const baseCanvasByPageId = computed(() => presentCustomerPages(store.order?.journalPages ?? []))
 
 // Pages touched by at least one not-yet-confirmed answer — typically 0-3 even mid-session (the
 // pending set only holds answers whose save hasn't resolved yet), never all pages at once.
@@ -957,6 +984,19 @@ const overlayAffectedPageIds = computed<Set<string>>(() => {
   return set
 })
 
+/** Entries already claimed by earlier pages, so a list that continues onto this page doesn't
+ * briefly show the first items here and then lose them once the answer is saved. */
+function listEntryOffsetBefore(pageId: string, questionKey: string): number {
+  let offset = 0
+  for (const page of store.order?.journalPages ?? []) {
+    if (page.id === pageId) {
+      break
+    }
+    offset += listAnswerRowCount(listAnswerSlots(normalizeCanvasData(page.pageSnapshot).elements, questionKey))
+  }
+  return offset
+}
+
 function pendingOverridesForPage(pageId: string): Map<string, LocalPlaceholderDraft> {
   const overrides = new Map<string, LocalPlaceholderDraft>()
   const page = store.order?.journalPages.find((p) => p.id === pageId)
@@ -968,6 +1008,7 @@ function pendingOverridesForPage(pageId: string): Map<string, LocalPlaceholderDr
   // A LIST answer fills its rows one entry each, in the list's reading order — title into the
   // 'item' text, description into the 'detail' text — as the backend sync does.
   const listSlotsByKey = new Map<string, ReturnType<typeof listAnswerSlots>>()
+  const listOffsetByKey = new Map<string, number>()
   for (const leaf of flattenTree(elements)) {
     const leafKey = 'questionKey' in leaf ? leaf.questionKey : undefined
     const draft = leafKey ? pendingOverlayByKey[leafKey] : undefined
@@ -979,7 +1020,12 @@ function pendingOverridesForPage(pageId: string): Map<string, LocalPlaceholderDr
         listSlotsByKey.set(leafKey, listAnswerSlots(elements, leafKey))
       }
       const slot = listSlotsByKey.get(leafKey)!.get(leaf.id)
-      const entry = slot ? toListEntries(draft.jsonValue.items)[slot.entry] : undefined
+      if (!listOffsetByKey.has(leafKey)) {
+        listOffsetByKey.set(leafKey, listEntryOffsetBefore(pageId, leafKey))
+      }
+      const entry = slot
+        ? toListEntries(draft.jsonValue.items)[listOffsetByKey.get(leafKey)! + slot.entry]
+        : undefined
       overrides.set(leaf.id, { textValue: (slot && entry?.[slot.field]?.trim()) || '' })
       continue
     }
@@ -1007,7 +1053,7 @@ const canvasDataByPageId = computed(() => {
     }
     map.set(
       pageId,
-      materializeCanvasData(normalizeCanvasData(page.pageSnapshot), page.placeholderValues, overrides),
+      presentCustomerPageCanvas(page, overrides, tocEntriesForPage(store.order?.journalPages ?? [], page.id)),
     )
   }
   return map
@@ -1120,24 +1166,34 @@ function goToPreviousStep(): void {
   void router.push({ name: 'order-photo-upload', params: { orderId: orderId.value } })
 }
 
-/** The mobile stepper's own click-to-jump (see .questionnaire-page__stepper) — only ever called
- * for an already-completed step (< 3 here), never the active/future ones. */
+/** The mobile stepper's own click-to-jump (see .questionnaire-page__stepper). Step 1 is never
+ * clickable: the draft already exists, and the journal type is that draft's foundation. */
 // Whether every required placeholder in the journal (photo AND text/AI-text) is filled — the same
 // client-side check `getSubmitValidationError` runs before checkout, reused here to decide whether
 // Проверка/Оплата are safe to jump to directly from the mobile stepper.
 const contentComplete = computed(() => store.order != null && store.getSubmitValidationError() === null)
 
-/** Gates the mobile stepper's click-to-jump for a step AHEAD of this one (behind is always
- * allowed — see the template) — a step only becomes clickable once its own prerequisite content
- * actually exists, so jumping ahead can never land on a broken/empty page. */
+/** Gates the mobile stepper's click-to-jump for a step AHEAD of this one — a step only becomes
+ * clickable once its own prerequisite content actually exists, so jumping ahead can never land
+ * on a broken/empty page. Step 1 is intentionally absent: the journal type can't be revisited. */
+const photosComplete = computed(() => {
+  const pages = store.order?.journalPages ?? []
+  return pages.length > 0 && !hasMissingCustomerPhotos(pages)
+})
+
 function isStepReachable(step: number): boolean {
-  return (step === 4 || step === 5) && contentComplete.value
+  return (step === 4 || step === 5) && photosComplete.value && contentComplete.value
+}
+
+function isStepperStepClickable(step: number): boolean {
+  if (step === 1 || step === 3) {
+    return false
+  }
+  return step < 3 || isStepReachable(step)
 }
 
 function goToStep(step: number): void {
-  if (step === 1) {
-    void router.push({ name: 'create-order' })
-  } else if (step === 2) {
+  if (step === 2) {
     void router.push({ name: 'order-photo-upload', params: { orderId: orderId.value } })
   } else if (step === 4) {
     void router.push({ name: 'order-review', params: { orderId: orderId.value } })
@@ -1152,6 +1208,32 @@ const isFinishing = ref(false)
 const finishingMessage = ref<string | null>(null)
 const submitErrorMessage = ref<string | null>(null)
 const missingPhotosModalOpen = ref(false)
+const emptySlotsModalOpen = ref(false)
+
+function openMissingPhotosFromBadge(): void {
+  if (isMobileViewport.value) {
+    emptySlotsModalOpen.value = true
+    return
+  }
+  missingPhotosModalOpen.value = true
+}
+
+function firstMissingSpreadId(): string | undefined {
+  const journalPages = store.order?.journalPages ?? []
+  return missingPhotoPages.value.find((missing) =>
+    journalPages.some((page) => page.id === missing.journalPageId && page.slotType === 'SPREAD'),
+  )?.journalPageId
+}
+
+function goToPhotoUpload(journalPageId?: string): void {
+  emptySlotsModalOpen.value = false
+  const targetId = journalPageId ?? firstMissingSpreadId()
+  void router.push({
+    name: 'order-photo-upload',
+    params: { orderId: orderId.value },
+    state: targetId ? { focusJournalPageId: targetId } : {},
+  })
+}
 
 /** Waits for the last edit's save (and any AI generation it triggers) to actually land in
  * `store.order` before navigating to the review step — otherwise its book would mount from the
@@ -1177,8 +1259,7 @@ async function finish(): Promise<void> {
     await requestAiGeneration()
     finishingMessage.value = null
 
-    const missingPhotoPages = collectPhotoSlotPreview(store.order?.journalPages ?? [])
-    if (missingPhotoPages.some((page) => page.slots.some((slot) => !slot.url))) {
+    if (missingPhotoPages.value.length > 0) {
       missingPhotosModalOpen.value = true
       return
     }
@@ -1345,9 +1426,6 @@ onMounted(() => {
   void store.refreshAiUsage()
   window.addEventListener('beforeunload', handleBeforeUnload)
 
-  mobileMediaQuery = window.matchMedia('(max-width: 767px)')
-  updateIsMobileViewport()
-  mobileMediaQuery.addEventListener('change', updateIsMobileViewport)
 })
 
 onUnmounted(() => {
@@ -1358,7 +1436,6 @@ onUnmounted(() => {
   void flushAnswers()
   void requestAiGeneration()
   window.removeEventListener('beforeunload', handleBeforeUnload)
-  mobileMediaQuery?.removeEventListener('change', updateIsMobileViewport)
   if (pulseTimer) {
     clearTimeout(pulseTimer)
   }
@@ -1404,6 +1481,8 @@ onUnmounted(() => {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .questionnaire-page__topbar-inner {
@@ -1414,9 +1493,10 @@ onUnmounted(() => {
   @include page-container;
 }
 
-// Deliberately not the theme's `warning` color — that maps to a muted brown (see theme.ts, same
-// reasoning as JournalStructurePanel.vue's own incomplete-badge) — this needs to read as a clear,
-// warm amber notice at a glance. Opens MissingPhotosModal.vue on click.
+// Deliberately not the theme's `warning` color — that maps to a muted brown (see theme.ts). This
+// needs to read as a clear,
+// warm amber notice at a glance. Desktop opens MissingPhotosModal.vue; mobile opens the short
+// empty-slot list and sends the visitor back to the photo step.
 .questionnaire-page__missing-photos-pill {
   display: inline-flex;
   align-items: center;
@@ -1451,6 +1531,10 @@ onUnmounted(() => {
   @include mobile-only {
     display: none;
   }
+
+  @include tablet-only {
+    display: none;
+  }
 }
 
 // ── Mobile stepper — same as PhotoUploadPage.vue's own .photo-upload-page__stepper — desktop
@@ -1467,6 +1551,9 @@ onUnmounted(() => {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .questionnaire-page__stepper-item {
@@ -1485,6 +1572,9 @@ onUnmounted(() => {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -1541,6 +1631,9 @@ onUnmounted(() => {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .questionnaire-page__stepper-label {
@@ -1557,6 +1650,9 @@ onUnmounted(() => {
   .questionnaire-page__stepper-item--done & {
     color: $text-secondary;
   }
+
+  @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 .questionnaire-page__brand {
@@ -1826,6 +1922,8 @@ onUnmounted(() => {
     line-height: 1.15 !important;
     margin-bottom: $spacing-1 !important;
   }
+
+  @include tablet-step-heading;
 }
 
 .questionnaire-page__subtitle {
@@ -1836,6 +1934,8 @@ onUnmounted(() => {
     font-size: $font-size-caption !important;
     line-height: 1.3;
   }
+
+  @include tablet-step-description;
 }
 
 .questionnaire-page__required {
@@ -1941,6 +2041,8 @@ onUnmounted(() => {
   backdrop-filter: blur(12px);
   border-top: 1px solid $border-light;
   padding-block: $spacing-4;
+
+  @include tablet-landscape-actions;
 }
 
 // Floats right above the bar: just the missing-photos pill (when shown) — kept off the main bar
@@ -1989,6 +2091,132 @@ onUnmounted(() => {
 
   @include mobile-only {
     min-width: 140px;
+  }
+}
+
+@include tablet-portrait {
+  .questionnaire-page__body-inner {
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .questionnaire-page__book-column {
+    flex: 0 0 auto;
+    // Same strip as the photo step in this portrait viewport.
+    height: min(52dvh, 520px);
+    min-height: 380px;
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid $border-light;
+    padding: $spacing-3 $spacing-4;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+
+    &::before {
+      display: none;
+    }
+
+    :deep(.questionnaire-book) {
+      flex: 1 1 auto;
+      align-self: stretch;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+    }
+  }
+
+  .questionnaire-page__main::after {
+    display: none;
+  }
+
+  .questionnaire-page__main-scroll {
+    padding-block: $spacing-4 $spacing-6;
+  }
+
+  .questionnaire-page__container {
+    max-width: 720px;
+  }
+
+  // The missing-photos pill floats on the right, on top of the round «Далее» button.
+  .questionnaire-page__footer-float {
+    justify-content: flex-start;
+  }
+
+  .questionnaire-page__main-scroll {
+    padding-bottom: calc(#{$spacing-6} + 56px);
+  }
+}
+
+@include tablet-landscape {
+  .questionnaire-page__book-column {
+    // A bit more of the row for the journal, a bit less for the questions.
+    flex-basis: 58%;
+  }
+
+  .questionnaire-page__btn-back,
+  .questionnaire-page__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
+  }
+}
+
+.questionnaire-page__book-arrow {
+  display: none;
+
+  @include tablet-only {
+    display: flex;
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    transform: translateY(-50%);
+    border: none;
+    border-radius: 50%;
+    background: $bg-elevated;
+    color: $text-primary;
+    box-shadow: 0 2px 8px rgba($black, 0.16);
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+}
+
+.questionnaire-page__book-arrow--prev {
+  @include tablet-only {
+    left: -6px;
+  }
+}
+
+.questionnaire-page__book-arrow--next {
+  @include tablet-only {
+    right: -6px;
+  }
+}
+
+@include touch-from-tablet {
+  .questionnaire-page__step-arrow {
+    width: 44px;
+    height: 44px;
+  }
+
+  .questionnaire-page__step-skip {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .questionnaire-page__btn-back,
+  .questionnaire-page__btn-next {
+    min-height: 44px;
   }
 }
 </style>

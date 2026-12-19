@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   HttpCode,
   HttpStatus,
   Param,
@@ -18,6 +19,7 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiParam, ApiTags } 
 import type { Response } from 'express';
 import { AdminOrdersService } from './admin-orders.service';
 import { GetOrdersQueryDto } from './dto/get-orders-query.dto';
+import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { UploadOrderPhotoDto } from './dto/upload-order-photo.dto';
 import { SaveJournalPageCanvasDto } from '../orders/dto/save-journal-page-canvas.dto';
 import { SetFavoriteDto } from '../files/dto/gallery.dto';
@@ -56,11 +58,35 @@ export class AdminOrdersController {
     return this.service.getStats();
   }
 
+  @Get('layout-issues/pending')
+  pendingIssues() {
+    return this.service.pendingLayoutIssues();
+  }
+
+  @Patch(':id/layout-issue')
+  setLayoutIssueStatus(@Param('id') id: string, @Body('resolved') resolved: unknown) {
+    return this.service.setLayoutIssueStatus(id, resolved);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get order by id, with journal pages' })
   @ApiParam({ name: 'id', description: 'Prisma cuid' })
   findOne(@Param('id') id: string) {
     return this.service.findOne(id);
+  }
+
+  @Patch(':id/status')
+  @ApiOperation({
+    summary: 'Change order status',
+    description:
+      'Any status allowed for the order fulfillment (layout or print), including a return to DRAFT. Writes a STATUS_CHANGED event and maintains paidAt / completedAt.',
+  })
+  updateStatus(
+    @Param('id') id: string,
+    @Body() body: UpdateOrderStatusDto,
+    @CurrentUser() admin: AdminJwtPayload,
+  ) {
+    return this.service.updateStatus(id, body.status, admin.sub, new Date(body.expectedUpdatedAt));
   }
 
   // Bypasses the global TransformInterceptor's { success, data } JSON envelope via a raw @Res() —
@@ -75,6 +101,9 @@ export class AdminOrdersController {
     @Res() res: Response,
   ): Promise<void> {
     const order = await this.service.findOne(id);
+    if (order.archivedAt) {
+      throw new GoneException('Срок хранения истёк. PDF этого заказа больше недоступен.');
+    }
     const cmykPdf = await this.pdfExportService.buildPdf(order, admin);
 
     res.set({

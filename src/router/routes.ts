@@ -137,47 +137,26 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/order-builder/pages/CreateOrderPage.vue'),
   },
   {
-    path: '/order/:orderId/journal-pages/:journalPageId/editor',
-    component: () => import('@/modules/editor/layouts/EditorLayout.vue'),
-    props: {
-      backUseHistory: true,
-      backLabel: 'Назад',
-      savedMessage: 'Сохранено',
-      saveErrorMessage: 'Не удалось сохранить',
-    },
-    // No requiresAuth: the advanced editor works against a local, not-yet-persisted draft for
-    // guests too (see JournalPageEditorPage.vue's ensureOrderLoaded) — only submitting the
-    // finished order requires an account. A real order's URL still safely 401s for a guest, since
-    // the backend enforces auth + ownership on /orders/* regardless of this route's meta.
-    children: [
-      {
-        path: '',
-        name: 'journal-page-editor',
-        component: () => import('@/features/order-builder/pages/JournalPageEditorPage.vue'),
-      },
-    ],
-  },
-  {
     path: '/order/:orderId/photos',
     name: 'order-photo-upload',
     component: () => import('@/features/order-builder/pages/PhotoUploadPage.vue'),
-    // No requiresAuth — same reasoning as order-questionnaire below: works for an unsaved guest
-    // draft too, reached only via in-app navigation from CreateOrderPage.
+    // No requiresAuth — a guest `local-*` URL is restored from localStorage after a reload; a
+    // real order is loaded from the server.
   },
   {
     path: '/order/:orderId/questionnaire',
     name: 'order-questionnaire',
     component: () => import('@/features/order-builder/pages/QuestionnairePage.vue'),
-    // No requiresAuth — same reasoning as journal-page-editor: works for an unsaved guest draft
-    // too (ensureOrderLoaded inside only works when the order is already in the store, i.e. this
-    // route is reached via in-app navigation from the editor, never a cold URL hit for a guest).
+    // No requiresAuth — a guest `local-*` URL is restored from localStorage after a reload, and a
+    // signed-in order is loaded from the server.
   },
   {
     path: '/order/:orderId/review',
     name: 'order-review',
     component: () => import('@/features/order-builder/pages/JournalReviewPage.vue'),
-    // No requiresAuth — same reasoning as order-questionnaire above; the missing-photos gate and
-    // guest-draft-to-order conversion happen inside the page itself, right before checkout.
+    // No requiresAuth — a guest `local-*` URL is restored from localStorage after a reload. The
+    // missing-photos gate and guest-draft-to-order conversion happen inside the page itself,
+    // right before checkout.
   },
   {
     path: '/order/:orderId/checkout',
@@ -190,6 +169,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'account',
     component: () => import('@/pages/AccountPage.vue'),
     meta: { requiresAuth: true },
+  },
+  {
+    // Opened from a QR on step 2. The token is the only credential — no account on the phone.
+    path: '/phone-upload/:token',
+    name: 'phone-upload',
+    component: () => import('@/features/order-builder/pages/PhoneUploadPage.vue'),
   },
   {
     path: '/:pathMatch(.*)*',

@@ -263,50 +263,130 @@ export function getSpreadHorizontalGuideExtent(
   return { x1: rightOrigin, x2: rightOrigin + A4_PAGE_WIDTH }
 }
 
-/** Page clip in element-local coordinates (content clipped, handles stay visible). */
+export interface PageClipElement {
+  position: { x: number; y: number }
+  size: { width: number; height?: number }
+  rotation?: number
+  type?: string
+}
+
+/** Page point of a point in the element's own box (origin at its top-left, rotation around center). */
+export function elementLocalToPage(
+  local: { x: number; y: number },
+  element: PageClipElement,
+): { x: number; y: number } {
+  const width = element.size.width
+  const height = element.size.height ?? 0
+  const rotation = element.rotation ?? 0
+  const cx = width / 2
+  const cy = height / 2
+  const dx = local.x - cx
+  const dy = local.y - cy
+  const rad = (rotation * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  return {
+    x: element.position.x + cx + dx * cos - dy * sin,
+    y: element.position.y + cy + dx * sin + dy * cos,
+  }
+}
+
+function pagePointToElementLocal(
+  point: { x: number; y: number },
+  element: PageClipElement,
+): { x: number; y: number } {
+  const width = element.size.width
+  const height = element.size.height ?? 0
+  const rotation = element.rotation ?? 0
+  const cx = width / 2
+  const cy = height / 2
+  const pageDx = point.x - element.position.x - cx
+  const pageDy = point.y - element.position.y - cy
+  const rad = (rotation * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  return {
+    x: cx + pageDx * cos + pageDy * sin,
+    y: cy - pageDx * sin + pageDy * cos,
+  }
+}
+
+function pageClipRect(
+  element: PageClipElement,
+  pageWidth: number,
+  pageHeight: number,
+): { x: number; y: number; width: number; height: number } {
+  if (!isSpreadCanvas(pageWidth, pageHeight)) {
+    return { x: 0, y: 0, width: pageWidth, height: pageHeight }
+  }
+
+  const side = getSpreadPageSide(element.position.x, pageWidth, pageHeight, element.size.width)
+  const bounds = getSpreadPageBounds(side, pageHeight)
+  return { x: bounds.originX, y: 0, width: bounds.width, height: pageHeight }
+}
+
+/** Corners of the page (or the spread half the element sits on), in the element's local space.
+ * Inverse of the element's rotation, so a clip drawn from these points stays aligned with the
+ * page after the element group rotates. */
+export function pageClipCornersInElementSpace(
+  element: PageClipElement,
+  pageWidth: number,
+  pageHeight: number,
+): Array<{ x: number; y: number }> {
+  const rect = pageClipRect(element, pageWidth, pageHeight)
+  return [
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y + rect.height },
+    { x: rect.x, y: rect.y + rect.height },
+  ].map((corner) => pagePointToElementLocal(corner, element))
+}
+
+type PageClipContext = {
+  beginPath: () => void
+  moveTo: (x: number, y: number) => void
+  lineTo: (x: number, y: number) => void
+  closePath: () => void
+}
+
+/** Page clip in element-local coordinates (content clipped, handles stay visible).
+ * An axis-aligned clip lives inside the rotated group, so it turns with the element and cuts
+ * text that is still on the page. Rotated elements clip to the page polygon instead. */
 export function getElementPageClipConfig(
-  element: {
-    position: { x: number; y: number }
-    size: { width: number }
-    type?: string
-  },
+  element: PageClipElement,
   pageWidth: number,
   pageHeight: number,
 ): {
   clip?: { x: number; y: number; width: number; height: number }
+  clipFunc?: (ctx: PageClipContext) => void
 } {
   // Lines are rotated inside a zero-height box — axis-aligned page clips cut them off.
   if (element.type === 'shape-line') {
     return {}
   }
 
-  const clipTop = -element.position.y
-
-  if (!isSpreadCanvas(pageWidth, pageHeight)) {
+  const rect = pageClipRect(element, pageWidth, pageHeight)
+  const rotation = element.rotation ?? 0
+  if (rotation) {
+    const points = pageClipCornersInElementSpace(element, pageWidth, pageHeight)
     return {
-      clip: {
-        x: -element.position.x,
-        y: clipTop,
-        width: pageWidth,
-        height: pageHeight,
+      clipFunc: (ctx) => {
+        ctx.beginPath()
+        ctx.moveTo(points[0].x, points[0].y)
+        for (let index = 1; index < points.length; index += 1) {
+          ctx.lineTo(points[index].x, points[index].y)
+        }
+        ctx.closePath()
       },
     }
   }
 
-  const side = getSpreadPageSide(
-    element.position.x,
-    pageWidth,
-    pageHeight,
-    element.size.width,
-  )
-  const bounds = getSpreadPageBounds(side, pageHeight)
-
   return {
     clip: {
-      x: bounds.originX - element.position.x,
-      y: clipTop,
-      width: bounds.width,
-      height: pageHeight,
+      x: rect.x - element.position.x,
+      y: rect.y - element.position.y,
+      width: rect.width,
+      height: rect.height,
     },
   }
 }

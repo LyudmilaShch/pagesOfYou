@@ -1,11 +1,14 @@
+import { assertOrderEditable } from '../orders/assert-order-editable';
 import {
   BadRequestException,
+  GoneException,
   Injectable,
   Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { randomUUID } from 'crypto';
+import { StorageCleanupService } from '../storage-cleanup/storage-cleanup.service';
+import { randomBytes, randomUUID } from 'crypto';
 import { extname } from 'path';
 import { PrismaService } from '../../database';
 import { YandexStorageProvider } from '../../shared/storage/yandex-storage.provider';
@@ -15,6 +18,7 @@ import {
   MAX_IMAGE_UPLOAD_SIZE_MB,
 } from '../../shared/constants/upload.constants';
 import { guestGalleryCutoff } from './guest-gallery-ttl.util';
+import { isPhoneUploadSessionActive, phoneUploadExpiresAt } from './phone-upload-session.util';
 
 export interface RequestUploadUrlDto {
   /** Original file name — stored for display purposes */
@@ -56,6 +60,7 @@ export class FilesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: YandexStorageProvider,
+    private readonly cleanup: StorageCleanupService,
   ) {}
 
   /**
@@ -115,15 +120,16 @@ export class FilesService {
     return file;
   }
 
-  private async assertOwnsOrder(orderId: string, userId: string): Promise<void> {
+  private async assertOwnsOrder(orderId: string, userId: string, editing = false): Promise<void> {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, userId, deletedAt: null },
-      select: { id: true },
+      select: { status: true },
     });
 
     if (!order) {
       throw new NotFoundException('Order not found.');
     }
+    if (editing) assertOrderEditable(order.status);
   }
 
   /** General authenticated uploads (no scope) keep working exactly as before;
@@ -145,7 +151,7 @@ export class FilesService {
       if (!identity.userId) {
         throw new UnauthorizedException('Sign in to upload to an order gallery.');
       }
-      await this.assertOwnsOrder(scope.orderId, identity.userId);
+      await this.assertOwnsOrder(scope.orderId, identity.userId, true);
       orderId = scope.orderId;
     } else if (scope.guestId) {
       // Guest gallery uploads aren't tied to an account, even if the caller happens to also be
@@ -240,17 +246,13 @@ export class FilesService {
   }
 
   /**
-   * TODO: Soft-delete uploaded file. Remove from storage only after order is completed.
+   * Removes the photo from every journal page that still shows it, then deletes the object.
+   * A storage failure leaves `deletedAt` set so the nightly cleanup can retry the object.
    */
   async deleteFile(fileId: string, identity: GalleryIdentity & GalleryScope): Promise<void> {
-    await this.getOwnedFileOrThrow(fileId, identity);
-
-    await this.prisma.uploadedFile.update({
-      where: { id: fileId },
-      data: { deletedAt: new Date() },
-    });
-
-    this.logger.log(`File soft-deleted: ${fileId}`);
+    const file = await this.getOwnedFileOrThrow(fileId, identity);
+    await this.cleanup.forgetUploadedFile(file);
+    this.logger.log(`File deleted: ${fileId}`);
   }
 
   async setFavorite(fileId: string, identity: GalleryIdentity & GalleryScope, isFavorite: boolean) {
@@ -280,14 +282,9 @@ export class FilesService {
   }
 
   async deleteForAdmin(orderId: string, fileId: string): Promise<void> {
-    await this.getOrderScopedFileOrThrow(fileId, orderId);
-
-    await this.prisma.uploadedFile.update({
-      where: { id: fileId },
-      data: { deletedAt: new Date() },
-    });
-
-    this.logger.log(`File soft-deleted by admin: ${fileId}`);
+    const file = await this.getOrderScopedFileOrThrow(fileId, orderId);
+    await this.cleanup.forgetUploadedFile(file);
+    this.logger.log(`File deleted by admin: ${fileId}`);
   }
 
   private async getOrderScopedFileOrThrow(fileId: string, orderId: string) {
@@ -310,7 +307,7 @@ export class FilesService {
     orderId: string,
     userId: string,
   ): Promise<{ count: number }> {
-    await this.assertOwnsOrder(orderId, userId);
+    await this.assertOwnsOrder(orderId, userId, true);
 
     const result = await this.prisma.uploadedFile.updateMany({
       where: { guestId, orderId: null, deletedAt: null },
@@ -319,6 +316,114 @@ export class FilesService {
 
     this.logger.log(`Claimed ${result.count} guest photo(s) for order ${orderId}`);
     return { count: result.count };
+  }
+
+  /**
+   * Opens a one-hour phone upload link bound to the gallery the computer is already using.
+   * The upload token goes into the QR. The revoke token stays on the computer.
+   */
+  async createPhoneUploadSession(identity: GalleryIdentity, scope: GalleryScope) {
+    const hasOrder = Boolean(scope.orderId);
+    const hasGuest = Boolean(scope.guestId);
+    if (hasOrder === hasGuest) {
+      throw new BadRequestException('Укажите заказ или гостевую галерею.');
+    }
+
+    let orderId: string | null = null;
+    let guestId: string | null = null;
+    let userId: string | null = null;
+
+    if (scope.orderId) {
+      if (!identity.userId) {
+        throw new UnauthorizedException('Войдите, чтобы добавить фото в этот заказ.');
+      }
+      await this.assertOwnsOrder(scope.orderId, identity.userId, true);
+      orderId = scope.orderId;
+      userId = identity.userId;
+    } else if (scope.guestId) {
+      guestId = scope.guestId;
+    }
+
+    const session = await this.prisma.phoneUploadSession.create({
+      data: {
+        uploadToken: randomBytes(32).toString('base64url'),
+        revokeToken: randomBytes(32).toString('base64url'),
+        orderId,
+        guestId,
+        userId,
+        expiresAt: phoneUploadExpiresAt(),
+      },
+    });
+
+    return {
+      uploadToken: session.uploadToken,
+      revokeToken: session.revokeToken,
+      expiresAt: session.expiresAt,
+    };
+  }
+
+  /** Public check for the phone page. Does not reveal which gallery the link belongs to. */
+  async phoneUploadSessionStatus(uploadToken: string): Promise<{ valid: boolean; expiresAt: Date | null }> {
+    const session = await this.prisma.phoneUploadSession.findUnique({
+      where: { uploadToken },
+      select: { expiresAt: true, revokedAt: true },
+    });
+
+    if (!session) {
+      return { valid: false, expiresAt: null };
+    }
+
+    return {
+      valid: isPhoneUploadSessionActive(session),
+      expiresAt: session.expiresAt,
+    };
+  }
+
+  /** Phone upload. The token stands in for the computer's login or guest id. */
+  async uploadPhoneSessionImage(
+    uploadToken: string,
+    file: Express.Multer.File | undefined,
+    dimensions: { width?: number; height?: number },
+  ) {
+    const session = await this.prisma.phoneUploadSession.findUnique({
+      where: { uploadToken },
+    });
+
+    if (!session || !isPhoneUploadSessionActive(session)) {
+      throw new GoneException('Ссылка больше не действует.');
+    }
+
+    return this.registerLocalUpload(
+      file,
+      { userId: session.userId ?? undefined },
+      {
+        orderId: session.orderId ?? undefined,
+        guestId: session.guestId ?? undefined,
+        width: dimensions.width,
+        height: dimensions.height,
+      },
+    );
+  }
+
+  /** Called when the computer leaves step 2. Unknown tokens stay unknown. */
+  async revokePhoneUploadSession(revokeToken: string): Promise<{ revoked: true }> {
+    const session = await this.prisma.phoneUploadSession.findUnique({
+      where: { revokeToken },
+      select: { id: true, revokedAt: true },
+    });
+
+    if (!session) {
+      throw new NotFoundException('Phone upload session not found.');
+    }
+
+    if (!session.revokedAt) {
+      await this.prisma.phoneUploadSession.update({
+        where: { id: session.id },
+        data: { revokedAt: new Date() },
+      });
+    }
+
+    return { revoked: true };
   }
 
   /** Refreshes the 14-day window for every photo still owned by this guest gallery. */
@@ -335,9 +440,8 @@ export class FilesService {
    * Soft-deletes guest photos whose gallery has not been touched for 14 days (the guest draft
    * lifetime). Claimed photos (`orderId` set) are kept.
    *
-   * TODO(owner): this runs when a guest gallery is listed or touched, not on a clock. Photos of
-   * a guest who never returns stay until something else lists a guest gallery. Say if you want
-   * a scheduled job instead.
+   * The nightly cleanup (and the external cron) is what actually deletes the objects. This pass
+   * only hides them from the gallery the next time any guest list is opened.
    */
   async purgeAbandonedGuestPhotos(now = new Date()): Promise<{ count: number }> {
     const cutoff = guestGalleryCutoff(now);
@@ -377,6 +481,7 @@ export class FilesService {
       throw new NotFoundException('File not found');
     }
 
+    if (file.orderId && identity.userId) await this.assertOwnsOrder(file.orderId, identity.userId, true);
     return file;
   }
 

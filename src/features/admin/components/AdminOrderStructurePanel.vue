@@ -53,6 +53,7 @@ import type { PageElement } from '@/modules/editor/models'
 import { useEditorStore } from '@/modules/editor/store/editor.store'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
+import { tocEntriesForPage } from '@/features/order-builder/utils/journal-structure.util'
 import { isFillableElement, isPlaceholderFilled } from '@/features/order-builder/utils/placeholder.utils'
 import { useAdminOrdersStore } from '../stores/orders.store'
 import type { AdminOrderJournalPage } from '@/shared/api/admin/orders.api'
@@ -112,11 +113,17 @@ const sidebarEntries = computed(() => {
  * advanced editor uses — so the row thumbnail reflects what's actually placed, not just the bare
  * template. */
 function materializedCanvas(page: AdminOrderJournalPage): CanvasData {
-  return materializeCanvasData(normalizeCanvasData(page.pageSnapshot), page.placeholderValues)
+  const pages = store.current?.journalPages ?? [page]
+  return materializeCanvasData(
+    normalizeCanvasData(page.pageSnapshot),
+    page.placeholderValues,
+    undefined,
+    tocEntriesForPage(pages, page.id),
+  )
 }
 
-/** Required-field completeness — mirrors the customer-facing `JournalStructurePanel.vue`, so an
- * admin reviewing an order can see at a glance which spreads still need content. */
+/** Required-field completeness — so an admin reviewing an order can see at a glance which
+ * spreads still need content. */
 function isPageComplete(page: AdminOrderJournalPage): boolean {
   const canvas = normalizeCanvasData(page.pageSnapshot)
   const values = new Map(page.placeholderValues.map((item) => [item.elementId, item]))
@@ -136,9 +143,8 @@ function isPageComplete(page: AdminOrderJournalPage): boolean {
   return required.every((element) => isPlaceholderFilled(element, values.get(element.id)))
 }
 
-/** Flushes the currently open page's unsaved edits before leaving it, mirroring the customer-facing
- * `JournalStructurePanel.vue` — explicit, rather than relying on the outgoing page's onUnmounted
- * flush racing the incoming page's fetch. */
+/** Flushes the currently open page's unsaved edits before leaving it — explicit, rather than
+ * relying on the outgoing page's onUnmounted flush racing the incoming page's fetch. */
 async function flushCurrentEditor(): Promise<void> {
   if (editorStore.isDirty) {
     await editorStore.saveCanvas()

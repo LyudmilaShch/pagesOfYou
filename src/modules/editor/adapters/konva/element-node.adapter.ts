@@ -4,7 +4,6 @@ import type { PageElement } from '../../models'
 import type { PhotoPlaceholder } from '../../models/photo-placeholder.model'
 import { hasPhotoStroke } from '../../utils/element-stroke.util'
 import type { TextPlaceholder } from '../../models/text-placeholder.model'
-import type { TocPlaceholder } from '../../models/toc-placeholder.model'
 import type { TextEffect } from '../../models/text-effect.model'
 import type { PhotoFilter } from '../../models/photo-filter.model'
 import { SHAPE_SHADOW_DESCRIPTORS } from '../../models/shape-shadow.model'
@@ -27,7 +26,8 @@ import {
 import { TEXT_VERTICAL_ALIGN_DEFAULT } from '../../utils/normalize-text-placeholder.util'
 import { isTextPlaceholderType } from '../../utils/normalize-text-placeholder.util'
 import { resolveKonvaFontStyle } from '../../utils/text-style.util'
-import { shouldWrapTextContent } from '../../utils/text-measure.util'
+import { measureKonvaText } from '../../utils/text-measure.util'
+import { fitParagraphSpacing } from '../../utils/text-paragraph-fit.util'
 import { buildAiTextElementPreview } from '../../utils/ai-text-preview.util'
 import {
   clampPhotoCrop,
@@ -604,6 +604,30 @@ export function getPhotoImageKonvaConfig(element: PageElement, image: HTMLImageE
 
   const photo = element as PhotoPlaceholder
   const box = getPhotoRenderBox(photo.frame, photo.size.width, photo.size.height)
+  const rotation = photo.imageRotation ?? 0
+
+  // imageRotation spins the bitmap in display space, around the cover layout's own center —
+  // the same placement crop mode already shows inside the frame. Konva's source `crop` is
+  // axis-aligned, so baking the frame into a box-sized tile and then rotating that tile throws
+  // the photo out of the placeholder (only the rotation survives, the crop does not). Draw the
+  // full cover layout instead and let the frame clip group cut it back to the box.
+  if (Math.abs(rotation) > 0.001) {
+    const layout = getPhotoCoverLayout(element, image)
+
+    if (!layout) {
+      return null
+    }
+
+    return {
+      ...getPhotoImageRotationAttrs(layout.x, layout.y, layout.width, layout.height, rotation),
+      width: layout.width,
+      height: layout.height,
+      cornerRadius: 0,
+      listening: false,
+      ...getPhotoFilterKonvaAttrs(photo.filter),
+    }
+  }
+
   const konvaLayout = computePhotoKonvaImageLayout(
     box.width,
     box.height,
@@ -623,7 +647,7 @@ export function getPhotoImageKonvaConfig(element: PageElement, image: HTMLImageE
       konvaLayout.y + box.y,
       konvaLayout.width,
       konvaLayout.height,
-      photo.imageRotation ?? 0,
+      0,
     ),
     width: konvaLayout.width,
     height: konvaLayout.height,
@@ -844,14 +868,39 @@ export function resolveTextContent(
 }
 
 function buildBaseTextConfig(textEl: TextPlaceholder, displayText?: string | null) {
-  const text = resolveTextContent(textEl, displayText)
   const innerWidth = Math.max(1, textEl.size.width - TEXT_BOX_PADDING * 2)
-  const useWrap = shouldWrapTextContent(text, textEl, innerWidth)
+  const frameHeight = Math.max(1, textEl.size.height - TEXT_BOX_PADDING * 2)
+  const raw = resolveTextContent(textEl, displayText)
+  // Paragraph gaps (`\n\n`) are a full extra line. When that is what spills past the frame,
+  // draw the paragraphs with a single break so the block stays inside it.
+  const text = fitParagraphSpacing(
+    raw,
+    (value) => measureKonvaText({ text: value, element: textEl, maxWidth: innerWidth }).textHeight,
+    frameHeight,
+  )
+  // Konva's own verticalAlign only works together with a fixed node height, and a fixed height
+  // makes Konva drop the lines that don't fit. Shift the node instead, and leave its height
+  // unset so a block taller than the frame (AI preview, a journal font already at its floor)
+  // still paints downward from the top.
+  const contentHeight = measureKonvaText({
+    text,
+    element: textEl,
+    maxWidth: innerWidth,
+  }).textHeight
+  const slack = frameHeight - contentHeight
+  const align = textEl.verticalAlign ?? TEXT_VERTICAL_ALIGN_DEFAULT
+  const y =
+    slack > 1 && align === 'middle'
+      ? TEXT_BOX_PADDING + slack / 2
+      : slack > 1 && align === 'bottom'
+        ? TEXT_BOX_PADDING + slack
+        : TEXT_BOX_PADDING
 
   return {
     x: TEXT_BOX_PADDING,
-    y: TEXT_BOX_PADDING,
+    y,
     text,
+    width: innerWidth,
     fontFamily: textEl.fontFamily,
     fontSize: textEl.fontSize,
     fontStyle: resolveKonvaFontStyle(textEl),
@@ -859,9 +908,8 @@ function buildBaseTextConfig(textEl: TextPlaceholder, displayText?: string | nul
     letterSpacing: textEl.letterSpacing,
     align: textEl.textAlign,
     fill: textEl.color ?? '#111111',
-    verticalAlign: textEl.verticalAlign ?? TEXT_VERTICAL_ALIGN_DEFAULT,
-    wrap: useWrap ? 'word' : 'none',
-    ...(useWrap ? { width: innerWidth } : {}),
+    verticalAlign: 'top' as const,
+    wrap: 'word' as const,
   }
 }
 
@@ -874,18 +922,17 @@ const TOC_PREVIEW_ENTRIES = [
 /** The template editor has no "real" order to number pages against — a magazine type can back
  * orders with different final spread counts — so this is illustrative only, purely for the admin
  * to gauge font/spacing while designing. The real, per-order rows render in the customer-facing
- * DOM book (JournalSpreadThumbnail.vue), which can lay out title/dot-leader/number as separate
- * flex columns; Konva's single Text node here can only approximate that with padded strings. */
-function buildTocPreviewText(element: TocPlaceholder): string {
-  const leaderChar = element.dotLeader ? '⋯' : ' '
-  return TOC_PREVIEW_ENTRIES.map((entry) => `${entry.title} ${leaderChar.repeat(8)} ${entry.pageLabel}`).join('\n\n')
+ * DOM book (JournalSpreadThumbnail.vue). Konva's single Text node here can only approximate that
+ * with padded strings. */
+function buildTocPreviewText(): string {
+  return TOC_PREVIEW_ENTRIES.map((entry) => `${entry.title}  ${entry.pageLabel}`).join('\n\n')
 }
 
 function getTextPlaceholderElement(element: PageElement): TextPlaceholder | null {
   if (element.type === 'toc-placeholder') {
     return {
       ...element,
-      defaultText: buildTocPreviewText(element),
+      defaultText: buildTocPreviewText(),
       textSizingMode: 'auto',
       maxLength: 0,
       required: false,
@@ -900,14 +947,9 @@ function getTextPlaceholderElement(element: PageElement): TextPlaceholder | null
     // unchanged. Same fallback phrase (repeated out to the element's own max length) the customer's
     // book shows before real generation exists — see ai-text-preview.util.ts — so the admin
     // template editor previews the box at roughly its real eventual fullness too, instead of
-    // whatever short label happens to be configured. `textSizingMode: 'fixed'` is forced (not the
-    // element's own, usually 'auto') regardless of what the admin picked for the eventual real
-    // text — ai-text-placeholder's box is never auto-resized to fit its content (excluded from
-    // computeTextBoxLayout on purpose, since the real generated text lands later, not at editing
-    // time), so 'auto' here would let shouldWrapTextContent skip wrapping and render this preview
-    // as a single unwrapped line spilling out past the admin-drawn box instead of staying inside
-    // it. Forcing 'fixed' makes it always wrap to the box's own width, exactly like a fixed-size
-    // text-placeholder does.
+    // whatever short label happens to be configured. The box is never auto-resized: ai-text is
+    // not a text-placeholder, so the text layout pass never runs on it. The node wraps at the
+    // admin-drawn width, and a longer preview paints downward past the frame.
     return {
       ...element,
       textSizingMode: 'fixed',
@@ -1025,6 +1067,8 @@ function getTextEffectKonvaProps(effect: TextEffect | null, textColor: string): 
       }
     case 'stroke':
       // "Контур" — only the outline remains, the letters' interior fill is hidden.
+      // Round joins: the default miter spikes past sharp Cyrillic corners, so the outline
+      // reads thicker than the width that was set.
       return {
         fillEnabled: false,
         stroke:
@@ -1032,6 +1076,8 @@ function getTextEffectKonvaProps(effect: TextEffect | null, textColor: string): 
             ? withAlpha(effect.params.color, effect.params.opacity / 100)
             : effect.params.color,
         strokeWidth: effect.params.width,
+        lineJoin: 'round',
+        lineCap: 'round',
       }
     case 'outlined':
       // "С контуром" — the normal filled text, with an outline traced around it.
@@ -1042,6 +1088,8 @@ function getTextEffectKonvaProps(effect: TextEffect | null, textColor: string): 
             : effect.params.color,
         strokeWidth: effect.params.width,
         fillAfterStrokeEnabled: true,
+        lineJoin: 'round',
+        lineCap: 'round',
       }
     case 'neon':
       // Radiates a colored shadow using the text's own base color (no separate color of its

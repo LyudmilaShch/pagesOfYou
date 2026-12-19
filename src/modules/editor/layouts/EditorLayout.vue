@@ -2,16 +2,7 @@
   <div class="editor-layout">
     <header class="editor-layout__header">
       <div class="editor-layout__header-left">
-        <button
-          v-if="backUseHistory"
-          type="button"
-          class="editor-layout__back"
-          @click="router.back()"
-        >
-          <v-icon size="18">mdi-arrow-left</v-icon>
-          <span class="editor-layout__back-label">{{ backLabel }}</span>
-        </button>
-        <router-link v-else :to="resolvedBackTo" class="editor-layout__back">
+        <router-link :to="resolvedBackTo" class="editor-layout__back">
           <v-icon size="18">mdi-arrow-left</v-icon>
           <span class="editor-layout__back-label">{{ backLabel }}</span>
         </router-link>
@@ -146,13 +137,13 @@
         <v-btn
           color="primary"
           size="small"
-          :prepend-icon="topAction ? (topAction.icon ?? 'mdi-cart-outline') : 'mdi-content-save-outline'"
+          prepend-icon="mdi-content-save-outline"
           class="editor-layout__desktop-only"
-          :loading="topAction ? topAction.isLoading() : store.saving"
-          :disabled="topAction ? topAction.isDisabled() : (!store.document || !store.isDirty || store.previewMode)"
-          @click="handleTopAction"
+          :loading="store.saving"
+          :disabled="!store.document || !store.isDirty || store.previewMode"
+          @click="handleSave"
         >
-          {{ topAction ? topAction.label : 'Сохранить' }}
+          Сохранить
         </v-btn>
 
         <v-tooltip location="bottom" content-class="editor-tooltip--arrow-bottom">
@@ -163,25 +154,25 @@
               size="small"
               variant="text"
               class="editor-layout__mobile-save"
-              :loading="topAction ? topAction.isLoading() : store.saving"
-              :disabled="topAction ? topAction.isDisabled() : (!store.document || !store.isDirty || store.previewMode)"
-              :aria-label="topAction ? topAction.label : 'Сохранить'"
-              @click="handleTopAction"
+              :loading="store.saving"
+              :disabled="!store.document || !store.isDirty || store.previewMode"
+              aria-label="Сохранить"
+              @click="handleSave"
             >
-              <v-icon size="20">{{ topAction ? (topAction.icon ?? 'mdi-cart-outline') : 'mdi-content-save-outline' }}</v-icon>
+              <v-icon size="20">mdi-content-save-outline</v-icon>
             </v-btn>
           </template>
-          {{ topAction ? topAction.label : 'Сохранить' }}
+          Сохранить
         </v-tooltip>
       </div>
     </header>
 
     <main class="editor-layout__main">
-      <!-- No :key here on purpose: the order builder's "Структура" panel switches :journalPageId
+      <!-- No :key here on purpose: the admin order "Структура" panel switches :journalPageId
            within this same route, and forcing a remount on that would tear down and rebuild the
            whole EditorPage tree (including the rail/flyout panels) on every page switch — visibly
-           flashing them away. JournalPageEditorPage.vue instead watches the param and reloads the
-           document in place, keeping the rail mounted throughout. -->
+           flashing them away. AdminOrderJournalPageEditorPage.vue watches the param and reloads
+           the document in place, keeping the rail mounted throughout. -->
       <router-view />
     </main>
 
@@ -193,11 +184,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 
 import { useEditorStore } from '../store/editor.store'
-import { editorTopAction } from '../services/editor-top-action'
 import { createEditorQuestion, editorQuestions } from '../services/editor-questions'
 import { findListProblems } from '../utils/list-distribution.util'
 
@@ -208,24 +198,17 @@ const props = withDefaults(
     backLabel?: string
     savedMessage?: string
     saveErrorMessage?: string
-    /** When true, ignores `backTo` and just navigates back in browser history — used where
-     * there's no single fixed "parent" page (the customer editor can be entered from order
-     * creation, the account page's drafts list, etc). */
-    backUseHistory?: boolean
   }>(),
   {
     backTo: undefined,
     backLabel: 'Страницы',
     savedMessage: 'Шаблон сохранён',
     saveErrorMessage: 'Не удалось сохранить шаблон',
-    backUseHistory: false,
   },
 )
 
 const route = useRoute()
-const router = useRouter()
 const store = useEditorStore()
-const topAction = editorTopAction
 
 const magazineTypeId = computed(() => route.params.magazineTypeId as string)
 const resolvedBackTo = computed<RouteLocationRaw>(
@@ -253,6 +236,22 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function handleKeyDown(event: KeyboardEvent): void {
+  // Single-line fields commit on blur (`change`). Enter never blurs them, so the typed value
+  // stayed on the screen and was not applied. A textarea keeps Enter as a new line.
+  if (
+    event.key === 'Enter' &&
+    event.target instanceof HTMLInputElement &&
+    !event.target.disabled &&
+    !event.target.readOnly
+  ) {
+    const type = event.target.type
+    if (type !== 'button' && type !== 'submit' && type !== 'checkbox' && type !== 'radio' && type !== 'file') {
+      event.preventDefault()
+      event.target.blur()
+      return
+    }
+  }
+
   if (isEditableTarget(event.target)) {
     return
   }
@@ -337,6 +336,23 @@ function handleKeyDown(event: KeyboardEvent): void {
     return
   }
 
+  const nudge =
+    event.key === 'ArrowLeft'
+      ? { dx: -1, dy: 0 }
+      : event.key === 'ArrowRight'
+        ? { dx: 1, dy: 0 }
+        : event.key === 'ArrowUp'
+          ? { dx: 0, dy: -1 }
+          : event.key === 'ArrowDown'
+            ? { dx: 0, dy: 1 }
+            : null
+
+  if (nudge && store.hasSelection) {
+    event.preventDefault()
+    store.nudgeSelectedElements(nudge.dx, nudge.dy, event.shiftKey)
+    return
+  }
+
   if ((event.key === 'Delete' || event.key === 'Backspace') && store.hasSelection) {
     const impactCount = store.getRemovalImpactCount(store.selectedElementIds)
     if (impactCount > 0 && !window.confirm(`Удалить группу и ${impactCount} вложенных объектов?`)) {
@@ -376,19 +392,6 @@ async function handleSave(): Promise<void> {
     snackbar.timeout = 3000
     snackbar.show = true
   }
-}
-
-/** The top-bar button's click handler — delegates to whatever `provideEditorTopAction` registered
- * (e.g. "Оформить заказ" in the order builder), which owns its own feedback (its own snackbar,
- * navigation, etc.); falls back to the plain save otherwise. Deliberately not wired to Ctrl+S —
- * that stays a plain save everywhere, so the shortcut can never accidentally submit an order. */
-async function handleTopAction(): Promise<void> {
-  if (topAction.value) {
-    await topAction.value.onClick()
-    return
-  }
-
-  await handleSave()
 }
 
 onMounted(() => {

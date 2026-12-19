@@ -321,7 +321,6 @@
             v-if="!store.previewMode"
             ref="transformerRef"
             :config="transformerConfig"
-            @transformstart="handleTransformerTransformStart"
             @transform="handleTransformerTransform"
             @transformend="handleTransformerTransformEnd"
           />
@@ -404,6 +403,10 @@ import {
   spreadLogicalXToVisual,
 } from '../../utils/spread.util'
 import type { SpreadPageSide } from '../../utils/spread.util'
+import { getTextConfig } from '../../adapters/konva/element-node.adapter'
+import type { TextPlaceholder } from '../../models/text-placeholder.model'
+import { selectionOutlineBounds, type SelectionOutlineRect } from '../../utils/selection-outline.util'
+import { getPhotoRenderBox } from '../../utils/photo-frame.util'
 import {
   getElementPivotSize,
   prepareInnerNodeForTransformer,
@@ -443,10 +446,11 @@ import {
   findPhotoPlaceholderAtPoint,
 } from '../../utils/photo-drop.util'
 import { MIN_TEXT_BOX_WIDTH } from '../../constants/text.constants'
-import { getTextMaxWidth } from '../../utils/text-auto-size.util'
+import { installTextFontWatch, textFontRevision } from '../../utils/custom-fonts.util'
+import { getTextInkRect, remeasureRenderedText } from '../../utils/text-measure.util'
 import { isTextPlaceholderType } from '../../utils/normalize-text-placeholder.util'
 import type { PageElement } from '../../models'
-import { isGroupElement } from '../../models'
+import { isAiTextElement, isGroupElement, isTextElement, isTocElement } from '../../models'
 
 // Only ever true for AdminOrderPrintPage.vue's headless-screenshot route (see its own doc comment)
 // — hides the toolbar/breadcrumb/preview-banner chrome below so a Puppeteer screenshot is just the
@@ -462,12 +466,6 @@ const { showErrorMessageModal } = useErrorMessageModal()
 const containerRef = ref<HTMLElement | null>(null)
 const stageRef = ref<{ getNode: () => Konva.Stage } | null>(null)
 const transformerRef = ref<{ getNode: () => Konva.Transformer } | null>(null)
-/** Captured once per transform gesture — text's `boundBoxFunc` must clamp against a STABLE
- * height, not the live store value: text height is recalculated (line-wrap reflow) on every
- * 'transform' tick as width changes, and feeding that live-changing height back into Konva's own
- * boundBoxFunc created a feedback loop (Konva's resize math got thrown off by its own reference
- * box changing height every tick), which showed up as erratic jitter while dragging a width handle. */
-const transformStartSize = ref<{ width: number; height: number } | null>(null)
 const isPhotoFileDragActive = ref(false)
 const photoDropUploading = ref(false)
 let photoDragDepth = 0
@@ -764,8 +762,8 @@ const LIST_ROW_COLOR = '#4a7bd8'
 /** Screen pixels between a row's right edge and its number badge — clear of the selection handles. */
 const LIST_BADGE_OUTSET = 10
 
-// Same admin-context gate as the properties panels' own hasEditorQuestions — the customer editor
-// never provides questions, and its parts are just ordinary text blocks to the customer.
+// Same gate as the properties panels' hasEditorQuestions — only the template editor provides
+// questions. In the order editor these parts are ordinary text blocks.
 const showAiTextChainOverlay = computed(
   () =>
     !props.chromeless &&
@@ -1042,7 +1040,10 @@ const transformerConfig = computed(() => {
     coarseRotationSnap: isShiftRotationSnap.value,
     enabledAnchors: getTransformerEnabledAnchors({
       isMultiSelection,
-      isText: Boolean(selected && isTextPlaceholderType(selected.type)),
+      isText: Boolean(
+        selected &&
+          (isTextPlaceholderType(selected.type) || (isGroupElement(selected) && selected.listId)),
+      ),
       isLine: Boolean(selected && selected.type === 'shape-line'),
     }),
     boundBoxFunc: (
@@ -1053,65 +1054,19 @@ const transformerConfig = computed(() => {
         return oldBox
       }
 
-      if (selected && isTextPlaceholderType(selected.type)) {
-        const activeAnchor = transformerRef.value?.getNode()?.getActiveAnchor() ?? null
-
-        // The rotate handle is the one gesture allowed to actually change rotation — let Konva's
-        // own newBox through untouched. Every other anchor keeps the rejection below, so a resize
-        // drag can never smuggle in an incidental rotation delta.
-        if (activeAnchor === 'rotater') {
-          return newBox
-        }
-
-        const rotationChanged =
-          Math.abs(oldBox.rotation - newBox.rotation) > 0.001
-
-        if (rotationChanged) {
+      if (
+        selected &&
+        (isTextPlaceholderType(selected.type) || (isGroupElement(selected) && selected.listId))
+      ) {
+        // Konva's own box. Rewriting height or the anchored edge here fought the transformer's
+        // anchor math and jerked the frame while the width grew. The only limit is the minimum
+        // width, in stage pixels (the page group is scaled by pageScale).
+        const minWidth = MIN_TEXT_BOX_WIDTH * (pageScale.value || 1)
+        if (newBox.width < minWidth) {
           return oldBox
         }
 
-        // oldBox/newBox are in STAGE-ABSOLUTE pixel space — Konva's Transformer always works in
-        // absolute coordinates (see _getNodeRect()/node.getAbsoluteTransform() in Konva's own
-        // source), which includes the page's own render zoom (pageScale, applied to the group
-        // these nodes render inside). MIN_TEXT_BOX_WIDTH/getTextMaxWidth/transformStartSize are
-        // page/logical units — comparing them against newBox directly is a unit mismatch: at
-        // typical zoom levels it clamps width to a near-constant stage-pixel value regardless of
-        // how far the handle is dragged, while position (which passes newBox.x/y through
-        // untouched) keeps tracking the mouse — i.e. exactly "moves but doesn't resize".
-        const scale = pageScale.value || 1
-        const minWidth = MIN_TEXT_BOX_WIDTH * scale
-        const height = (transformStartSize.value?.height ?? selected.size.height) * scale
-
-        if (activeAnchor === 'middle-left') {
-          // Right edge stays fixed for this anchor. Derive it from Konva's own newBox (already in
-          // stage-absolute space) instead of recomputing it from selected.position — mixing the
-          // two spaces is what previously made the box drift.
-          const rightEdge = newBox.x + newBox.width
-          const maxWidth = Math.max(minWidth, rightEdge)
-          const width = Math.max(minWidth, Math.min(newBox.width, maxWidth))
-
-          return {
-            x: rightEdge - width,
-            y: newBox.y,
-            width,
-            height,
-            rotation: oldBox.rotation,
-          }
-        }
-
-        // 'middle-right' (default): left edge stays fixed — trust Konva's own newBox.x/y, only
-        // the width needs clamping to the page bound.
-        const maxWidth =
-          getTextMaxWidth(selected.position.x, store.pageWidth, store.pageHeight) * scale
-        const width = Math.max(minWidth, Math.min(newBox.width, maxWidth))
-
-        return {
-          x: newBox.x,
-          y: newBox.y,
-          width,
-          height,
-          rotation: oldBox.rotation,
-        }
+        return newBox
       }
 
       if (newBox.width < 8) {
@@ -1319,14 +1274,100 @@ function isEditorElementTarget(target: Konva.Node): boolean {
   return false
 }
 
+function transformedLocalRect(
+  node: Konva.Node,
+  local: { x: number; y: number; width: number; height: number },
+  relativeTo?: Konva.Node,
+): { x: number; y: number; width: number; height: number } {
+  const transform = node.getAbsoluteTransform(relativeTo)
+  const corners = [
+    { x: local.x, y: local.y },
+    { x: local.x + local.width, y: local.y },
+    { x: local.x + local.width, y: local.y + local.height },
+    { x: local.x, y: local.y + local.height },
+  ]
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const corner of corners) {
+    const point = transform.point(corner)
+    minX = Math.min(minX, point.x)
+    minY = Math.min(minY, point.y)
+    maxX = Math.max(maxX, point.x)
+    maxY = Math.max(maxY, point.y)
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+}
+
+const originalClientRects = new WeakMap<Konva.Group, Konva.Group['getClientRect']>()
+
+function installOutlineClientRect(
+  node: Konva.Group,
+  element: PageElement,
+  bounds: SelectionOutlineRect = selectionOutlineBounds(element),
+): void {
+  if (!originalClientRects.has(node)) {
+    originalClientRects.set(node, node.getClientRect)
+  }
+
+  node.getClientRect = (config: { relativeTo?: Konva.Node; skipTransform?: boolean } = {}) => {
+    if (config.skipTransform) {
+      return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }
+    }
+    return transformedLocalRect(node, bounds, config.relativeTo)
+  }
+}
+
+/** Measure in local coordinates so the transformer applies rotation exactly once. */
+function visibleTextSelectionBounds(node: Konva.Group, element: PageElement): SelectionOutlineRect | null {
+  if (!isTextElement(element) && !isAiTextElement(element) && !isTocElement(element)) {
+    return null
+  }
+  // Echo layers precede the main text. Split spreads paint outside the transform group.
+  const text = node.find<Konva.Text>('Text').at(-1)?.text() ?? getTextConfig(element)?.text
+  if (text) {
+    const ink = getTextInkRect(element as TextPlaceholder, text)
+    if (ink.width > 0 && ink.height > 0) return ink
+  }
+  return selectionOutlineBounds(element)
+}
+
+/** A rotated bitmap can extend beyond its clipped frame. */
+function visiblePhotoSelectionBounds(element: PageElement): SelectionOutlineRect | null {
+  if (element.type !== 'photo-placeholder' || Math.abs(element.imageRotation ?? 0) <= 0.001) {
+    return null
+  }
+
+  const box = getPhotoRenderBox(element.frame, element.size.width, element.size.height)
+  return { x: box.x, y: box.y, width: box.width, height: box.height }
+}
+
+function restoreClientRect(node: Konva.Group): void {
+  const original = originalClientRects.get(node)
+  if (!original) {
+    return
+  }
+
+  node.getClientRect = original
+  originalClientRects.delete(node)
+}
+
 function prepareNodeForTransformer(
   node: Konva.Group,
   element: PageElement,
   isMultiSelection: boolean,
 ): void {
   if (isMultiSelection) {
+    if (isGroupElement(element)) {
+      installOutlineClientRect(node, element)
+    } else {
+      restoreClientRect(node)
+    }
     return
   }
+
+  restoreClientRect(node)
 
   const size = getElementPivotSize(
     element.size.width,
@@ -1334,6 +1375,13 @@ function prepareNodeForTransformer(
     element.type === 'shape-line' ? 0 : 1,
   )
   prepareInnerNodeForTransformer(node, size)
+
+  const visibleText = visibleTextSelectionBounds(node, element)
+  const visiblePhoto = visiblePhotoSelectionBounds(element)
+  const visible = visibleText ?? visiblePhoto
+  if (visible) {
+    installOutlineClientRect(node, element, visible)
+  }
 }
 
 function getTransformerNodes(): Konva.Node[] {
@@ -1360,11 +1408,6 @@ function getNodeLogicalPosition(node: Konva.Group): { x: number; y: number } | n
       : topLeft.x,
     y: topLeft.y,
   }
-}
-
-function handleTransformerTransformStart(): void {
-  const selected = store.selectedElement
-  transformStartSize.value = selected ? { width: selected.size.width, height: selected.size.height } : null
 }
 
 function handleTransformerTransform(): void {
@@ -1777,7 +1820,7 @@ watch(
   () => {
     void syncTransformer()
   },
-  { deep: true },
+  { deep: true, immediate: true },
 )
 
 watch(pageScale, () => {
@@ -1826,7 +1869,14 @@ function handleCanvasKeydown(event: KeyboardEvent): void {
   }
 }
 
+watch(textFontRevision, async () => {
+  await nextTick()
+  remeasureRenderedText()
+})
+
 onMounted(() => {
+  installTextFontWatch()
+  store.repairTocRowFrames()
   updateStageSize()
   maybePlaySpreadIntro()
 

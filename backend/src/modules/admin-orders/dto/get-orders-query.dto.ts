@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsEnum, IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { OrderStatus } from '@prisma/client';
 
 export enum AdminOrderSortField {
@@ -15,6 +15,11 @@ export enum SortOrder {
 }
 
 export class GetOrdersQueryDto {
+  @ApiPropertyOptional({ enum: ['pending'] })
+  @IsOptional()
+  @IsIn(['pending'])
+  review?: 'pending';
+
   @ApiPropertyOptional({ example: 1, default: 1 })
   @IsOptional()
   @IsInt()

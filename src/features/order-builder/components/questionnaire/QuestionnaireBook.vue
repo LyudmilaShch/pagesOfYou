@@ -19,7 +19,7 @@
         class="questionnaire-book__page-mode-layer"
         :class="{
           'questionnaire-book__page-mode-layer--enabled': pageModeEnabled,
-          'questionnaire-book__page-mode-layer--gesture': swipeGestureActive,
+          'questionnaire-book__page-mode-layer--gesture': swipeGestureActive || suppressPageModeTransition,
           'questionnaire-book__page-mode-layer--clipped': pageModeCentered,
         }"
         :style="pageModeLayerStyle"
@@ -41,7 +41,7 @@
           :class="{
             'questionnaire-book__zoom-layer--enabled': zoomEnabled,
             'questionnaire-book__zoom-layer--gesture': zoomGestureActive,
-            'questionnaire-book__zoom-layer--page-mode-centered': pageModeCentered,
+            'questionnaire-book__zoom-layer--page-mode-centered': pageModeCentered || spreadViewActive,
           }"
           :style="zoomEnabled ? zoomLayerStyle : undefined"
           @pointerdown="zoomEnabled && handleZoomPointerDown($event)"
@@ -76,6 +76,7 @@
                   :drop-enabled="dropEnabled"
                   :crop-enabled="cropEnabled"
                   :pick-enabled="pickEnabled"
+                  :photo-action-hint="isCoverPage(half.pageId) ? COVER_PICK_TOOLTIP : undefined"
                   :ai-text-edit-enabled="aiTextEditEnabled"
                   :text-issue-messages="textIssueMessagesByPageId?.get(half.pageId)"
                   :ai-usage="aiUsage"
@@ -181,9 +182,19 @@
       >
         <v-icon size="18">mdi-chevron-right</v-icon>
       </button>
+
+      <button
+        v-if="viewToggleAvailable"
+        type="button"
+        class="questionnaire-book__view-toggle"
+        :aria-label="pageModeEnabled ? 'Показать разворотом' : 'Показать постранично'"
+        @click="toggleViewFormat"
+      >
+        <v-icon size="16">{{ pageModeEnabled ? 'mdi-book-open-outline' : 'mdi-book-open-page-variant-outline' }}</v-icon>
+      </button>
     </div>
 
-    <div v-if="showStructureControls" class="questionnaire-book__toolbar">
+    <div v-if="showStructureControls && store.order?.status === 'DRAFT'" class="questionnaire-book__toolbar">
       <button
         type="button"
         class="questionnaire-book__reorder-btn"
@@ -197,13 +208,13 @@
       <!-- Mobile only — lets a visitor opt out of page mode's auto-enlarged single-page view back
            into the desktop-style "whole spread at once" layout, and back. -->
       <button
-        v-if="isMobileViewport"
+        v-if="viewToggleAvailable && showViewToggle"
         type="button"
         class="questionnaire-book__view-toggle"
-        :aria-label="spreadViewForced ? 'Показать постранично' : 'Показать разворотом'"
+        :aria-label="pageModeEnabled ? 'Показать разворотом' : 'Показать постранично'"
         @click="toggleViewFormat"
       >
-        <v-icon size="16">{{ spreadViewForced ? 'mdi-book-open-page-variant-outline' : 'mdi-book-open-outline' }}</v-icon>
+        <v-icon size="16">{{ pageModeEnabled ? 'mdi-book-open-outline' : 'mdi-book-open-page-variant-outline' }}</v-icon>
       </button>
     </div>
 
@@ -230,12 +241,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
+import { COVER_PICK_TOOLTIP } from '../../utils/photo-upload-copy.util'
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import type { TocEntry } from '@/modules/editor/models/toc-placeholder.model'
+import { useViewport } from '@/composables/useViewport'
 import { useMobileViewport } from '@/modules/editor/composables/use-mobile-viewport'
+import {
+  bookViewToggleAvailable,
+  resolveBookPageMode,
+  type BookViewChoice,
+} from '../../utils/book-view-mode.util'
 import {
   A4_PAGE_HEIGHT,
   A4_PAGE_WIDTH,
@@ -243,6 +261,7 @@ import {
   A4_SPREAD_PAGE_WIDTH,
 } from '@/modules/editor/constants/page.constants'
 import { buildTocEntries, getJournalPageDisplayName } from '../../utils/journal-structure.util'
+import { spreadHalfForElement } from '../../utils/spread-half.util'
 import type { JournalPage } from '../../types/order.types'
 import type { SetJournalPageTemplatePayload } from '../../api/orders.api'
 import { useOrderBuilderStore } from '../../stores/order-builder.store'
@@ -264,6 +283,13 @@ const props = defineProps<{
    * to a question bound to a different spread. Manual flipping afterwards is unaffected until this
    * changes again. */
   focusPageId: string | null
+  /** Element on `focusPageId` the jump should land on. On mobile page mode a spread otherwise
+   * always opens on its left half; when this element sits on the right half, that half is shown. */
+  focusElementId?: string | null
+  /** Bumped by the caller on every explicit jump, including a repeat click on the page already
+   * open — `focusPageId` alone does not change in that case, so the half would stay wherever the
+   * visitor had swiped. */
+  focusNonce?: number
   pulsingPageIds: Set<string>
   fillByPageId: Map<string, { answered: number; total: number }>
   /** ai-text-placeholder element ids currently mid-generation — forwarded to every
@@ -292,8 +318,8 @@ const props = defineProps<{
   /** Today's AI generation allowance — forwarded to every `JournalSpreadThumbnail` for the
    * "regenerate" button's counter/disabled state. */
   aiUsage?: { remaining: number; isGuest: boolean } | null
-  /** Hides the per-spread "Сменить шаблон" button and the "Изменить порядок разворотов"/"Добавить
-   * 4 страницы" toolbar — for contexts where restructuring the journal would be a distraction from
+  /** Hides the per-spread "Сменить шаблон" button and the "Управление разворотами" toolbar — for
+   * contexts where restructuring the journal would be a distraction from
    * (or work against) the task at hand, e.g. MissingPhotosModal.vue, where adding more spreads
    * would only create more empty photo slots to fill. Defaults on, since every other caller wants
    * the full structure controls. */
@@ -314,9 +340,13 @@ const props = defineProps<{
    * Defaults off — QuestionnairePage.vue's book is a small side reference, not something a visitor
    * needs to inspect closely. See `handleZoomPointerDown` for the gesture implementation. */
   zoomEnabled?: boolean
+  /** Mobile page/spread switch in the toolbar. JournalReviewPage draws its own, above the book,
+   * because this toolbar one is clipped once the book is locked to the viewport height. */
+  showViewToggle?: boolean
 }>()
 
 const showStructureControls = computed(() => props.showStructureControls ?? true)
+const showViewToggle = computed(() => props.showViewToggle ?? true)
 
 const emit = defineEmits<{
   /** A photo was dropped onto a photo-placeholder on the given page — re-emitted from
@@ -379,17 +409,41 @@ function sidesFor(page: JournalPage | undefined): { left: string | null; right: 
 // half of the CURRENT spread is shown full-frame instead of both halves side by side. Only
 // meaningful when both `leftPageId`/`rightPageId` are populated (a real spread/TOC) — declared
 // here (not down with the rest of the page-mode logic) since the `focusPageId` watch below needs
-// to set it immediately.
+// to set it immediately. A spread jump lands on the left half unless `focusElementId` sits on
+// the right one (`spreadHalfForElement`).
 const isMobileViewport = useMobileViewport()
-// Manual override — the toolbar toggle button (`.questionnaire-book__view-toggle`) below flips
-// this, letting a mobile visitor opt back into the desktop-style "whole spread at once" layout
-// (and back) instead of always getting page mode just because the viewport is narrow.
-const spreadViewForced = ref(false)
-const pageModeEnabled = computed(() => isMobileViewport.value && !spreadViewForced.value)
+const { isTablet, isTabletPortrait } = useViewport()
+// null follows the orientation default (page on a phone or tablet portrait, spread on tablet
+// landscape). A tap stores an explicit choice so landscape can enter page view and portrait can
+// leave it.
+const viewChoice = ref<BookViewChoice>(null)
+const pageModeEnabled = computed(() =>
+  resolveBookPageMode(isMobileViewport.value, isTabletPortrait.value, viewChoice.value),
+)
+const viewToggleAvailable = computed(() =>
+  bookViewToggleAvailable(isMobileViewport.value, isTablet.value),
+)
+const spreadViewActive = computed(() => !pageModeEnabled.value)
+// Switching page/spread view must snap. The layer's transform otherwise eases from the panned,
+// enlarged page to the full spread (or back), so the book slides off and a click mid-way looks
+// like it did nothing.
+const suppressPageModeTransition = ref(false)
 function toggleViewFormat(): void {
-  spreadViewForced.value = !spreadViewForced.value
+  suppressPageModeTransition.value = true
+  const nextIsPage = !pageModeEnabled.value
+  viewChoice.value = nextIsPage ? 'page' : 'spread'
+  if (nextIsPage) {
+    syncPageModePan()
+  } else {
+    pageModeX.value = 0
+  }
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      suppressPageModeTransition.value = false
+    })
+  })
 }
-watch(spreadViewForced, (forced) => emit('update:spread-view', forced), { immediate: true })
+watch(spreadViewActive, (active) => emit('update:spread-view', active), { immediate: true })
 const activeHalfSide = ref<'left' | 'right'>('left')
 
 const viewingPageId = ref<string | null>(props.pages[0]?.id ?? null)
@@ -407,15 +461,30 @@ const flapTargetPageId = ref<string | null>(null)
 let timers: ReturnType<typeof setTimeout>[] = []
 
 watch(
-  () => props.focusPageId,
-  (pageId) => {
-    if (pageId && pageId !== viewingPageId.value) {
+  () => [props.focusPageId, props.focusElementId ?? null, props.focusNonce ?? 0] as const,
+  ([pageId, elementId]) => {
+    if (!pageId) {
+      return
+    }
+    const page = props.pages.find((item) => item.id === pageId)
+    const pageChanged = pageId !== viewingPageId.value
+    if (pageChanged) {
       viewingPageId.value = pageId
-      const sides = sidesFor(props.pages.find((p) => p.id === pageId))
+      const sides = sidesFor(page)
       leftPageId.value = sides.left
       rightPageId.value = sides.right
+    }
+    const elementHalf = spreadHalfForElement(props.canvasDataByPageId.get(pageId), elementId)
+    if (elementHalf) {
+      activeHalfSide.value = elementHalf
+    } else if (pageChanged) {
+      const sides = sidesFor(page)
       activeHalfSide.value = sides.left ? 'left' : 'right'
     }
+    // A jump from the questionnaire mounts this book and moves it in the same turn. The pan
+    // watch below can miss that: the half often stays 'left', and the layer's width is still 0,
+    // so the spread stays scaled around its spine. Re-measure once it has a size.
+    void nextTick(() => syncPageModePan())
   },
   { immediate: true },
 )
@@ -428,6 +497,10 @@ const viewingFill = computed(() =>
 function isSpreadPage(pageId: string | null): boolean {
   const slotType = props.pages.find((page) => page.id === pageId)?.slotType
   return slotType === 'SPREAD' || slotType === 'TOC'
+}
+
+function isCoverPage(pageId: string | null): boolean {
+  return props.pages.find((page) => page.id === pageId)?.slotType === 'COVER'
 }
 
 // A SPREAD (or TOC — same spread-width canvas, see journal-structure.util.ts's
@@ -491,12 +564,13 @@ const pageModeVisualActive = computed(
 // book — see `pageModeScale`'s own doc comment for how "looks big" is achieved instead, purely as
 // a transform on top of this SAME, unchanged layout box.
 const isSingleSlotAtRest = computed(() => !turning.value && Boolean(leftPageId.value) !== Boolean(rightPageId.value))
-// On mobile page mode specifically, a lone cover is still centered rather than hugging an edge at
-// half width — this alone (no width change) is enough to match the "reads as centered, not off to
-// one side" ask without touching the layout math above. Desktop (and any other page —
-// QuestionnairePage/JournalReviewPage/MissingPhotosModal) keeps the original edge-hugging "real
-// book" look unchanged.
-const coverCenteredOnMobile = computed(() => pageModeEnabled.value && isSingleSlotAtRest.value)
+// On mobile page mode, and on any tablet, a lone cover is centered rather than hugging an edge
+// at half width — this alone (no width change) is enough to match the "reads as centered, not
+// off to one side" ask without touching the layout math above. Desktop keeps the original
+// edge-hugging "real book" look unchanged.
+const coverCenteredOnMobile = computed(
+  () => (pageModeEnabled.value || isTablet.value) && isSingleSlotAtRest.value,
+)
 const singleSlotSide = computed<'left' | 'right' | null>(() => {
   if (!isSingleSlotAtRest.value || coverCenteredOnMobile.value) {
     return null
@@ -619,7 +693,7 @@ const flapBackWindow = computed<{ left: string; width: string } | null>(() => {
   return windowFor(flapTargetPageId.value, direction === 'next' ? 'left' : 'right')
 })
 
-// Mirrors JournalStructurePanel.vue's own numbering: only SPREAD slots get a running count,
+// Only SPREAD slots get a running count,
 // COVER/BACK_COVER get their fixed label instead.
 const viewingLabel = computed(() => {
   const page = props.pages[viewingIndex.value]
@@ -1223,7 +1297,10 @@ function pageModeAnchorX(side: 'left' | 'right'): number {
   if (!pageModeBothSidesActive.value) {
     return 0
   }
-  const frameWidth = pageModeLayerRef.value?.clientWidth || 0
+  // The half's center is a quarter of the FRAME, not the stage. On a phone the two match
+  // (the spread is width-bound). On a short landscape stage the frame is narrower, and using
+  // the stage width shoves both pages to one side.
+  const frameWidth = frameRef.value?.clientWidth || 0
   const localCenter = (frameWidth / 4) * (side === 'left' ? -1 : 1)
   return -localCenter * currentPageModeScale()
 }
@@ -1362,11 +1439,18 @@ function handlePageSwipePointerCancel(event: PointerEvent): void {
 // transform — just centered/pan-less, see `pageModeAnchorX`). Runs immediately too, but
 // `pageModeLayerRef` isn't mounted yet at that point (frameWidth reads 0) — `onMounted` below
 // recomputes it once the real size is available.
-watch([activeHalfSide, pageModeVisualActive], () => {
-  if (!swipeGestureActive.value) {
-    pageModeX.value = pageModeAnchorX(activeHalfSide.value)
+function syncPageModePan(): void {
+  if (swipeGestureActive.value || turning.value) {
+    return
   }
+  pageModeX.value = pageModeAnchorX(activeHalfSide.value)
+}
+
+watch([activeHalfSide, pageModeVisualActive, pageModeBothSidesActive], () => {
+  syncPageModePan()
 }, { immediate: true })
+
+let pageModeResizeObserver: ResizeObserver | null = null
 
 // Safari (iOS/macOS) recognizes a two-finger pinch through its OWN proprietary `gesturestart`/
 // `gesturechange`/`gestureend` events — a WebKit-only mechanism that predates (and is entirely
@@ -1389,13 +1473,24 @@ onMounted(() => {
   el?.addEventListener('gesturestart', preventNativeGestureZoom)
   el?.addEventListener('gesturechange', preventNativeGestureZoom)
 
-  // The `watch([activeHalfSide, pageModeVisualActive], ...)` above already ran once (immediate)
-  // before `pageModeLayerRef` existed, so its frameWidth read as 0 — now that it's actually
-  // mounted, recompute for real.
-  pageModeX.value = pageModeAnchorX(activeHalfSide.value)
+  // The `watch` above already ran once (immediate) before `pageModeLayerRef` existed, so its
+  // frameWidth read as 0 — now that it's actually mounted, recompute for real. Keep watching
+  // the size: a jump that lands in the same turn (anketa → this page) measures 0 as well, and
+  // nothing else changes `activeHalfSide` when the target half is already the left one.
+  syncPageModePan()
+  const layer = pageModeLayerRef.value
+  if (layer) {
+    pageModeResizeObserver = new ResizeObserver(() => syncPageModePan())
+    pageModeResizeObserver.observe(layer)
+    if (frameRef.value) {
+      pageModeResizeObserver.observe(frameRef.value)
+    }
+  }
 })
 
 onBeforeUnmount(() => {
+  pageModeResizeObserver?.disconnect()
+  pageModeResizeObserver = null
   timers.forEach(clearTimeout)
   timers = []
   swipePointerId = null
@@ -1405,9 +1500,7 @@ onBeforeUnmount(() => {
   el?.removeEventListener('gesturechange', preventNativeGestureZoom)
 })
 
-// Lets a `hide-nav` caller (see that prop's own doc comment) drive the same page-turn animation
-// from its own external prev/next buttons instead of the built-in nav row.
-defineExpose({ flip })
+defineExpose({ flip, toggleViewFormat })
 </script>
 
 <style scoped lang="scss">
@@ -1434,12 +1527,11 @@ defineExpose({ flip })
 .questionnaire-book--fit-height .questionnaire-book__perspective {
   flex: 1;
   min-height: 0;
-  // Definite (100%), not auto — this box's own width/height need to be fully resolved from ITS
-  // ancestors (the flex chain above), independent of the frame inside it, both because a percentage
-  // needs a definite containing-block size to resolve against at all, and because `container-type:
-  // size` below requires a size that doesn't itself depend on this container's contents.
+  // Definite size from the flex allocation, not `height: 100%`. A percentage height is the whole
+  // book, so the nav row and the toolbar (the mobile spread/page toggle lives on it) would be
+  // pushed past the bottom of a height-bound page and clipped. `container-type: size` below still
+  // resolves against this box's used flex height.
   width: 100%;
-  height: 100%;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -1805,6 +1897,8 @@ defineExpose({ flip })
 }
 
 .questionnaire-book__nav {
+  position: relative;
+  z-index: 2;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -1840,10 +1934,19 @@ defineExpose({ flip })
   min-width: 160px;
   text-align: center;
   white-space: nowrap;
+
+  @include mobile-only {
+    min-width: 0;
+  }
 }
 
 .questionnaire-book__toolbar {
+  // Above the page-mode layer. That layer scales the spread and paints outside its own box, so
+  // without a stacking context here the enlarged page covers the spread/page toggle.
+  position: relative;
+  z-index: 4;
   display: flex;
+  flex-shrink: 0;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
@@ -1915,6 +2018,77 @@ defineExpose({ flip })
       height: 12px !important;
       font-size: 12px !important;
     }
+  }
+}
+
+@include tablet-only {
+  .questionnaire-book__btn-label-full {
+    display: none;
+  }
+
+  .questionnaire-book__btn-label-short {
+    display: inline;
+  }
+
+  .questionnaire-book__counter {
+    min-width: 0;
+  }
+
+  .questionnaire-book__toolbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .questionnaire-book__reorder-btn {
+    gap: 3px;
+    padding: 4px 10px;
+    border-color: $accent;
+    background: $white;
+    color: $accent-deep;
+    font-size: 10px;
+
+    :deep(.v-icon) {
+      width: 12px !important;
+      height: 12px !important;
+      font-size: 12px !important;
+    }
+  }
+}
+
+@include touch-from-tablet {
+  .questionnaire-book__arrow,
+  .questionnaire-book__view-toggle,
+  .questionnaire-book__template-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .questionnaire-book__reorder-btn {
+    min-height: 44px;
+  }
+}
+
+// Tablet book chrome matches the phone: small edge arrows, a 28px page/spread
+// circle, and a compact pink «Развороты» pill. The 44px touch rule above is for
+// the rest of the tablet, not these controls.
+@include tablet-only {
+  .questionnaire-book__arrow {
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    border: none;
+    background: $bg-elevated;
+    box-shadow: 0 2px 8px rgba($black, 0.16);
+  }
+
+  .questionnaire-book__view-toggle {
+    width: 28px;
+    height: 28px;
+    min-height: 0;
+  }
+
+  .questionnaire-book__reorder-btn {
+    min-height: 0;
   }
 }
 

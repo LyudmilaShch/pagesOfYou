@@ -1,5 +1,8 @@
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
-import type { JournalSpreadLayout, JournalSlotType } from '../constants/journal.constants'
+import type {
+  JournalSpreadLayout,
+  JournalSlotType,
+} from '../constants/journal.constants'
 import type { OrderStatus } from '../constants/order-status.constants'
 
 export type PlaceholderValueType = 'TEXT' | 'PHOTO' | 'DATE'
@@ -57,6 +60,7 @@ export interface PlaceholderValue {
 export interface MagazinePageSummary {
   id: string
   name: string
+  description?: string | null
   pageType: string
   previewImage: string | null
   isRequired: boolean
@@ -81,6 +85,8 @@ export interface TrashedJournalPage extends JournalPage {
 
 export type DeliveryMethod = 'PICKUP_POINT' | 'COURIER'
 
+export type OrderFulfillment = 'LAYOUT' | 'PRINT'
+
 export interface OrderDetail {
   id: string
   status: string
@@ -95,7 +101,17 @@ export interface OrderDetail {
     oldPrice: string | null
     includedSpreads: number
     pricePerExtraFourPages: string | null
+    layoutPrice: string | null
+    printPrice: string | null
+    layoutPricePerExtraSpread: string | null
+    printPricePerExtraSpread: string | null
   }
+  /** Пусто, пока на последнем шаге не выбран макет или печать. */
+  layoutExports?: number
+  layoutIssueResolved?: boolean
+  layoutIssue?: string | null
+  paidAt?: string | null
+  fulfillment: OrderFulfillment | null
   journalPages: JournalPage[]
   questionAnswers: QuestionAnswer[]
   deliveryMethod: DeliveryMethod | null
@@ -148,10 +164,20 @@ export interface QuestionAnswerInput {
 export interface OrderSummary {
   id: string
   status: OrderStatus
+  /** «Только макет» или «С печатью». Пусто, если заказ оформили до появления выбора. */
+  layoutExports?: number
+  layoutIssueResolved?: boolean
+  layoutIssue?: string | null
+  paidAt?: string | null
+  fulfillment: OrderFulfillment | null
   totalPrice: string | null
   createdAt: string
   submittedAt: string | null
   updatedAt: string
+  /** Set once the year is over and only the cover is left. */
+  archivedAt: string | null
+  /** When draft files or the placed order's files are removed. Null for an archived order. */
+  availableUntil: string | null
   magazineType: {
     id: string
     name: string

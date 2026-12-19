@@ -17,11 +17,7 @@
       <div class="photo-upload-page__topbar-inner">
         <router-link to="/" class="photo-upload-page__brand">Вау, ми!</router-link>
 
-        <div class="photo-upload-page__steps-label" aria-label="Шаг 2 из 5">
-          <span class="photo-upload-page__steps-current">2</span>
-          <span class="photo-upload-page__steps-sep">/</span>
-          <span class="photo-upload-page__steps-total">5</span>
-        </div>
+        <ConstructorTopMeta />
       </div>
     </header>
 
@@ -30,10 +26,11 @@
     </div>
 
     <!-- Mobile-only stepper — same 5 steps as .photo-upload-page__steps-label above, just a fuller
-         visual (desktop keeps the thin progress bar instead). This page is always step 2. Steps
-         behind (< 2) are always clickable; steps ahead are clickable too, but only once
-         `isStepReachable` confirms their own prerequisite content actually exists — so jumping
-         ahead can never land on a broken/empty page. -->
+         visual (desktop keeps the thin progress bar instead). This page is always step 2. Step 1
+         (journal type) stays locked: the draft already exists, and the type is the journal's
+         foundation. Steps ahead are clickable only once `isStepReachable` confirms their own
+         prerequisite content actually exists — so jumping ahead can never land on a broken/empty
+         page. -->
     <ol class="photo-upload-page__stepper" aria-label="Шаг 2 из 5: Фото">
       <li
         v-for="step in ORDER_STEPS"
@@ -46,7 +43,7 @@
         }"
       >
         <button
-          v-if="step.step !== 2 && (step.step < 2 || isStepReachable(step.step))"
+          v-if="isStepperStepClickable(step.step)"
           type="button"
           class="photo-upload-page__stepper-btn"
           :aria-label="`Перейти к шагу «${step.label}»`"
@@ -59,7 +56,10 @@
           <span class="photo-upload-page__stepper-label">{{ step.label }}</span>
         </button>
         <template v-else>
-          <span class="photo-upload-page__stepper-node">{{ step.step }}</span>
+          <span class="photo-upload-page__stepper-node">
+            <v-icon v-if="step.step < 2" size="10">mdi-check</v-icon>
+            <template v-else>{{ step.step }}</template>
+          </span>
           <span class="photo-upload-page__stepper-label">{{ step.label }}</span>
         </template>
       </li>
@@ -67,20 +67,27 @@
 
     <!-- ── Body: 3D spread book (left) + uploader (right) — same split as the anketa step ────── -->
     <div class="photo-upload-page__body">
-      <div class="photo-upload-page__body-inner">
+      <div ref="bodyInnerRef" class="photo-upload-page__body-inner">
         <!-- Mobile-only: title/subtitle duplicated here so they land ABOVE the book card in the
              column stack — the "real" intro further down (inside main) hides on mobile via CSS,
              see .photo-upload-page__intro. -->
         <header class="photo-upload-page__intro-mobile">
+          <p class="photo-upload-page__eyebrow text-caption text-secondary">Шаг 2 из 5 — Фото</p>
           <h1 class="photo-upload-page__title text-h3">Добавьте фотографии в журнал</h1>
           <p class="photo-upload-page__subtitle text-body text-secondary">
-            Загрузите {{ requiredPhotoCount }} фотографий — мы автоматически расставим их по страницам журнала. Хотите изменить расположение? Перетащите фото из галереи на нужную страницу. 
+            {{ photoUploadIntro(photosToUpload, distributeLabel) }}
+          </p>
+          <p v-if="store.isLocalDraft" class="photo-upload-page__retention text-caption text-secondary">
+            {{ GUEST_RETENTION_NOTE }}
           </p>
         </header>
 
         <div
           class="photo-upload-page__book-column"
-          :class="{ 'photo-upload-page__book-column--spread-view': isSpreadView }"
+          :class="{
+            'photo-upload-page__book-column--spread-view': isSpreadView,
+            'photo-upload-page__book-column--page-mode': isTablet && !isSpreadView,
+          }"
           aria-label="Развороты журнала"
         >
           <QuestionnaireBook
@@ -88,13 +95,16 @@
             :pages="store.order?.journalPages ?? []"
             :canvas-data-by-page-id="canvasDataByPageId"
             :focus-page-id="focusPageId"
+            :focus-element-id="focusElementId"
+            :focus-nonce="focusNonce"
             :pulsing-page-ids="pulsingPageIds"
             :fill-by-page-id="EMPTY_FILL_MAP"
             :pending-element-ids="EMPTY_ELEMENT_IDS"
-            :drop-enabled="manualPlacementMode"
+            drop-enabled
             show-structure-controls
-            :hide-nav="isMobileViewport"
-            :fit-height="isMobileViewport"
+            :show-view-toggle="isTablet"
+            :hide-nav="isMobileViewport || isTablet"
+            :fit-height="isMobileViewport || isTablet"
             :zoom-enabled="true"
             crop-enabled
             pick-enabled
@@ -131,24 +141,17 @@
               </button>
             </template>
           </QuestionnaireBook>
-        </div>
 
-        <!-- Mobile-only — replaces the book's own built-in nav row (hidden via hide-nav above). -->
-        <div v-if="!bookHintDismissed" class="photo-upload-page__book-hint">
-          <span class="photo-upload-page__book-hint-icon" aria-hidden="true">
-            <v-icon size="18">mdi-gesture-swipe-horizontal</v-icon>
-          </span>
-          <p class="photo-upload-page__book-hint-text">
-            Перетащите фото из галереи на страницу журнала. Вы также можете листать журнал и
-            выбрать другую страницу.
-          </p>
+          <!-- Outside the book: the toolbar copy sits under the enlarged page and gets clipped
+               by this card. Same icon as the review step's nav toggle. -->
           <button
+            v-if="isMobileViewport"
             type="button"
-            class="photo-upload-page__book-hint-close"
-            aria-label="Закрыть подсказку"
-            @click="bookHintDismissed = true"
+            class="photo-upload-page__view-toggle"
+            :aria-label="isSpreadView ? 'Показать постранично' : 'Показать разворотом'"
+            @click="bookRef?.toggleViewFormat()"
           >
-            <v-icon size="14">mdi-close</v-icon>
+            <v-icon size="16">{{ isSpreadView ? 'mdi-book-open-page-variant-outline' : 'mdi-book-open-outline' }}</v-icon>
           </button>
         </div>
 
@@ -156,12 +159,34 @@
           <div class="photo-upload-page__main-scroll">
           <div class="photo-upload-page__container">
             <header class="photo-upload-page__intro">
-              <p class="photo-upload-page__eyebrow text-caption text-secondary">Шаг 2 — Фото</p>
+              <p class="photo-upload-page__eyebrow text-caption text-secondary">Шаг 2 из 5 — Фото</p>
               <h1 class="photo-upload-page__title text-h3">Добавьте фотографии в журнал</h1>
               <p class="photo-upload-page__subtitle text-body text-secondary">
-                Загрузите {{ requiredPhotoCount }} фотографий — мы автоматически расставим их по страницам журнала. Хотите изменить расположение? Перетащите фото из галереи на нужную страницу. 
+                {{ photoUploadIntro(photosToUpload, distributeLabel) }}
+              </p>
+              <p v-if="store.isLocalDraft" class="photo-upload-page__retention text-caption text-secondary">
+                {{ GUEST_RETENTION_NOTE }}
               </p>
             </header>
+
+            <!-- Under the book on a phone and in portrait; in the upload column on landscape. -->
+            <div v-if="!bookHintDismissed" class="photo-upload-page__book-hint">
+              <span class="photo-upload-page__book-hint-icon" aria-hidden="true">
+                <v-icon size="18">mdi-gesture-swipe-horizontal</v-icon>
+              </span>
+              <p class="photo-upload-page__book-hint-text">
+                Перетащите фото из галереи на страницу журнала. Вы также можете листать журнал и
+                выбрать другую страницу.
+              </p>
+              <button
+                type="button"
+                class="photo-upload-page__book-hint-close"
+                aria-label="Закрыть подсказку"
+                @click="bookHintDismissed = true"
+              >
+                <v-icon size="14">mdi-close</v-icon>
+              </button>
+            </div>
 
             <div
               class="photo-upload-page__dropzone"
@@ -193,57 +218,56 @@
               </p>
             </div>
 
-            <PhotoUploadFormatsHint />
+            <div class="photo-upload-page__place">
+              <button type="button" class="photo-upload-page__phone" @click="openPhoneUpload">
+                <v-icon size="18">mdi-qrcode</v-icon>
+                С телефона
+              </button>
+              <p class="photo-upload-page__stats">
+                <span>{{ photos.length }} фото</span>
+                <button
+                  v-if="missingPhotoCount > 0"
+                  type="button"
+                  class="photo-upload-page__stats-gap"
+                  @click="openHolesModal('list')"
+                >
+                  · {{ missingPhotoCount }} не на месте
+                </button>
+              </p>
+              <button
+                type="button"
+                class="photo-upload-page__distribute"
+                :disabled="!canDistribute"
+                :aria-busy="distributing"
+                @click="distributePhotos"
+              >
+                <v-progress-circular v-if="distributing" indeterminate size="14" width="2" color="primary" />
+                <v-icon v-else size="16">mdi-auto-fix</v-icon>
+                {{ distributeLabel }}
+              </button>
+              <p
+                v-if="photos.length && !uploading && !distributing && hasAutoFillSlots && !hasUnusedPhotos"
+                class="photo-upload-page__placed"
+                role="status"
+              >
+                <v-icon size="18" aria-hidden="true">mdi-check-circle-outline</v-icon>
+                <span>Все фото размещены. Можно добавить ещё.</span>
+              </p>
+            </div>
             <PhotoUploadErrorList :messages="uploadErrors" />
-
-            <div class="photo-upload-page__stats">
-              <span class="photo-upload-page__stats-count">Загружено {{ photos.length }} фото</span>
-              <span class="photo-upload-page__stats-hint text-body-sm text-secondary">
-                Нужно {{ requiredPhotoCount }} фото
-              </span>
-            </div>
-
-            <!-- Mobile-only — replaces .photo-upload-page__stats (desktop, hidden here) with a
-                 title + fill progress bar against `requiredPhotoCount`. -->
-            <div class="photo-upload-page__mobile-stats">
-              <div class="photo-upload-page__mobile-stats-row">
-                <span class="photo-upload-page__mobile-stats-title">Ваши фотографии</span>
-                <span class="photo-upload-page__mobile-stats-count">
-                  {{ photos.length }} из {{ requiredPhotoCount }} загружено
-                </span>
-              </div>
-              <v-progress-linear
-                :model-value="requiredPhotoCount > 0 ? (photos.length / requiredPhotoCount) * 100 : 0"
-                color="primary"
-                bg-color="#f1d6de"
-                height="6"
-                rounded
-              />
-            </div>
-
             <div v-if="photos.length > 0" class="photo-upload-page__grid-header">
               <span class="photo-upload-page__grid-title text-body-sm text-secondary">Загруженные фото</span>
-              <v-btn
-                variant="text"
-                size="small"
-                :color="manualPlacementMode ? 'primary' : undefined"
-                @click="manualPlacementToggle = !manualPlacementToggle"
-              >
-                {{ manualPlacementMode ? 'Готово' : 'Расставить вручную' }}
-              </v-btn>
             </div>
-            <p v-if="manualPlacementMode" class="photo-upload-page__manual-hint text-body-sm text-secondary">
-              Перетащите фото на нужное место в развороте слева
-            </p>
 
-            <div v-if="photos.length > 0 || isMobileViewport" class="photo-upload-page__grid">
+            <div v-if="photos.length > 0 || isMobileViewport || isTablet" class="photo-upload-page__grid">
               <button
                 type="button"
                 class="photo-upload-page__add-tile"
                 aria-label="Добавить ещё фото"
                 @click="fileInputRef?.click()"
               >
-                <v-icon size="14" color="primary">mdi-plus</v-icon>
+                <v-progress-circular v-if="uploading" indeterminate size="14" width="2" color="primary" />
+                <v-icon v-else size="14" color="primary">mdi-plus</v-icon>
                 <span class="photo-upload-page__add-tile-label">Добавить ещё фото</span>
               </button>
 
@@ -255,13 +279,18 @@
                 <div
                   v-for="photo in photos"
                   :key="photo.id"
-                  class="photo-upload-page__thumb"
-                  :class="{ 'photo-upload-page__thumb--draggable': manualPlacementMode }"
-                  :draggable="manualPlacementMode"
+                  class="photo-upload-page__thumb photo-upload-page__thumb--draggable"
+                  :class="{ 'photo-upload-page__thumb--loading': !loadedPhotoIds.has(photo.id) }"
+                  draggable="true"
                   @dragstart="handleDragStart($event, photo)"
-                  @pointerdown="handleThumbPointerDown($event, photo)"
+                  @pointerdown="onPhotoPointerDown($event, photo.url)"
                 >
-                  <img :src="photo.url" :alt="photo.originalName ?? ''" @load="onImageLoad(photo.id, $event)" />
+                  <span
+                    v-if="!loadedPhotoIds.has(photo.id)"
+                    class="photo-upload-page__thumb-shimmer"
+                    aria-hidden="true"
+                  />
+                  <img :src="photo.url" :alt="photo.originalName ?? ''" @load="markPhotoLoaded(photo.id, $event)" />
                   <span v-if="uploadWarningLevel(photo)" class="photo-upload-page__resolution">
                     <PrintResolutionBadge
                       :level="uploadWarningLevel(photo)!"
@@ -290,23 +319,18 @@
                     <v-icon size="10">mdi-close</v-icon>
                   </button>
                 </div>
-              </div>
-            </div>
-
-            <div v-if="coverSlots.length > 0 && photos.length > 0" class="photo-upload-page__cover">
-              <h2 class="photo-upload-page__cover-title text-body">Фото на обложке</h2>
-              <div class="photo-upload-page__cover-slots">
-                <div v-for="slot in coverSlots" :key="slot.elementId" class="photo-upload-page__cover-slot">
-                  <div class="photo-upload-page__cover-preview">
-                    <img v-if="slot.url" :src="slot.url" alt="" />
-                    <v-icon v-else :size="isMobileViewport ? 18 : 24" color="grey">mdi-image-outline</v-icon>
-                  </div>
-                  <v-btn variant="outlined" size="small" @click="openCoverPicker(slot.elementId)">
-                    {{ slot.url ? 'Заменить' : 'Выбрать фото' }}
-                  </v-btn>
+                <div
+                  v-for="index in pendingUploadCount"
+                  :key="`pending-upload-${index}`"
+                  class="photo-upload-page__thumb photo-upload-page__thumb--pending"
+                  aria-hidden="true"
+                >
+                  <span class="photo-upload-page__thumb-shimmer" />
                 </div>
               </div>
             </div>
+
+            <PhotoUploadFormatsHint />
 
           </div>
           </div>
@@ -339,22 +363,25 @@
       </div>
     </footer>
 
-    <!-- Follows the finger during a touch drag (see handleThumbHandlePointerDown) — native HTML5
-         DnD has no visual equivalent on touch, so this stands in for the ghost image a mouse drag
-         gets for free. -->
-    <div
-      v-if="touchDrag"
-      class="photo-upload-page__drag-ghost"
-      :style="{ left: `${touchDrag.x}px`, top: `${touchDrag.y}px` }"
-    >
-      <img :src="touchDrag.photo.url" alt="" />
-    </div>
+    <PhotoTouchDragGhost :drag="photoTouchDrag" />
 
     <PhotoGalleryPickerDialog
       :open="pickerTarget !== null"
       :scope="galleryScope"
+      :cover-hint="pickerIsCover"
       @select="handlePickerSelect"
+      @uploaded="handlePickerUploaded"
+      @busy="onPickerUploadBusy"
       @close="closePhotoPicker"
+    />
+
+    <PhoneUploadQrDialog
+      :open="phoneUpload.dialogOpen.value"
+      :upload-url="phoneUpload.uploadUrl.value"
+      :new-count="phoneUpload.newCount.value"
+      :creating="phoneUpload.creating.value"
+      :error-message="phoneUpload.errorMessage.value"
+      @close="phoneUpload.closeDialog()"
     />
 
     <v-dialog v-model="usageModalOpen" max-width="420">
@@ -389,35 +416,22 @@
       @save="handleCropSave"
     />
 
-    <BaseModal v-model="incompletePhotosModalOpen" labelledby="incomplete-photos-title" narrow>
-      <div class="photo-upload-page__incomplete">
-        <div class="photo-upload-page__incomplete-icon" aria-hidden="true">
-          <v-icon size="28" color="white">mdi-image-off-outline</v-icon>
-        </div>
-
-        <h2 id="incomplete-photos-title" class="photo-upload-page__incomplete-title">Не хватает фото</h2>
-        <p class="photo-upload-page__incomplete-subtitle">
-          Вы загрузили ещё не все фото для журнала — часть мест в разворотах останется пустой.
-        </p>
-
-        <div class="photo-upload-page__incomplete-actions">
-          <v-btn color="primary" variant="flat" size="large" block @click="incompletePhotosModalOpen = false">
-            Вернуться и загрузить фото
-          </v-btn>
-          <v-btn variant="text" size="large" block @click="continueWithoutPhotos">
-            Загружу позже
-          </v-btn>
-        </div>
-      </div>
-    </BaseModal>
+    <IncompletePhotosModal
+      :open="incompletePhotosModalOpen"
+      :pages="missingPhotoPages"
+      :variant="holesModalMode === 'next' ? 'continue' : 'notice'"
+      @close="incompletePhotosModalOpen = false"
+      @select="goToMissingPage"
+      @later="continueWithoutPhotos"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useViewport } from '@/composables/useViewport'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 
-import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { isPhotoElement, type PhotoFitMode } from '@/modules/editor/models'
 import { A4_PAGE_HEIGHT, A4_PAGE_WIDTH } from '@/modules/editor/constants/page.constants'
 import { flattenTree } from '@/modules/editor/utils/element-tree.util'
@@ -426,17 +440,35 @@ import { PHOTO_FILE_ACCEPT } from '@/shared/constants/photo-upload.constants'
 import { runPhotoUploads } from '@/shared/utils/photo-upload-error.util'
 import { computePhotoPageVisibleArea, type PhotoCropState } from '@/modules/editor/utils/photo-crop.util'
 import { photoGalleryApi, type GalleryPhoto } from '../api/photo-gallery.api'
+import ConstructorTopMeta from '../components/ConstructorTopMeta.vue'
 import { useOrderBuilderStore } from '../stores/order-builder.store'
+import { ensureOrderForRoute } from '../utils/ensure-order-for-route.util'
 import { getGalleryScope } from '../utils/photo-gallery-scope.util'
 import { getJournalPageDisplayName } from '../utils/journal-structure.util'
-import { materializeCanvasData } from '../utils/merge-placeholder-element.util'
-import { collectPhotoSlotPreview } from '../utils/missing-photos.util'
+import {
+  photoFacts,
+  countEmptyPhotoSlots,
+  countPhotosToUpload,
+  hasMissingCustomerPhotos,
+  presentCustomerPages,
+  collectPhotoSlotPreview,
+} from '../utils/missing-photos.util'
+import { canAutoPlaceCustomerPhoto } from '../utils/photo-slot-rules.util'
+import { applyAutoFillToJournalPages, unusedGalleryPhotos } from '../utils/auto-fill-photos.util'
 import QuestionnaireBook from '../components/questionnaire/QuestionnaireBook.vue'
+import PhotoTouchDragGhost from '../components/PhotoTouchDragGhost.vue'
+import { usePhotoTouchDrag } from '../composables/use-photo-touch-drag'
+import { photoUploadIntro } from '../utils/photo-upload-copy.util'
+import { GUEST_RETENTION_NOTE } from '../constants/retention-copy'
+import { prependUniqueById } from '../utils/gallery-list.util'
+import PhoneUploadQrDialog from '../components/PhoneUploadQrDialog.vue'
 import PhotoUploadFormatsHint from '../components/PhotoUploadFormatsHint.vue'
 import PhotoUploadErrorList from '../components/PhotoUploadErrorList.vue'
+import { usePhonePhotoUpload } from '../composables/use-phone-photo-upload'
 import PhotoGalleryPickerDialog from '../components/PhotoGalleryPickerDialog.vue'
 import PhotoCropModal from '../components/PhotoCropModal.vue'
-import BaseModal from '@/components/ui/BaseModal.vue'
+import IncompletePhotosModal from '../components/IncompletePhotosModal.vue'
+import { preferredEmptySlotElementId } from '../utils/spread-half.util'
 import PrintResolutionBadge from '@/modules/editor/components/PrintResolutionBadge.vue'
 import { useUploadResolutionWarning } from '@/modules/editor/composables/use-upload-resolution-warning'
 import { uploadResolutionMessage } from '@/modules/editor/utils/print-resolution.util'
@@ -473,67 +505,53 @@ const galleryScope = computed(() => getGalleryScope(store))
 const isLoading = ref(true)
 const loadErrorMessage = ref<string | null>(null)
 const photos = ref<GalleryPhoto[]>([])
+const phoneUpload = usePhonePhotoUpload({
+  getScope: () => galleryScope.value,
+  getPhotos: () => photos.value,
+  setPhotos: (next) => {
+    photos.value = next
+  },
+  // New phone photos only join the gallery. Slots are filled by «Распределить автоматически»,
+  // or when the customer drags a photo / picks one for a slot.
+  onNewPhoto: async () => undefined,
+})
 const uploading = ref(false)
+const uploadTotal = ref(0)
+const uploadedCount = ref(0)
+const distributing = ref(false)
+const loadedPhotoIds = ref(new Set<string>())
+const pendingUploadCount = computed(() =>
+  uploading.value ? Math.max(uploadTotal.value - uploadedCount.value, 0) : 0,
+)
 const uploadErrors = ref<string[]>([])
 const isDragActive = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
-// Photos auto-place as they upload (see `autoPlacePhoto`) — this just lets the user override that
-// afterwards by dragging a specific photo from the grid onto a specific spread in the book. On
-// mobile it's always on (see `isMobileViewport`) since dragging is the only way to place a photo
-// there — there's no separate toggle button shown, only the desktop grid-header offers one.
-const manualPlacementToggle = ref(false)
-const manualPlacementMode = computed(() => isMobileViewport.value || manualPlacementToggle.value)
-
+// Dragging a thumb onto a spread (or picking a photo for one slot) is a manual placement.
+// Nothing is put into a slot on upload, from the phone, or from the «не на месте» dialog —
+// that only happens from «Распределить автоматически». On mobile dragging is always available.
 // Same threshold as the `mobile-only` SCSS mixin (`$breakpoint-mobile-max: 767px`).
-const isMobileViewport = ref(false)
-let mobileMediaQuery: MediaQueryList | null = null
+const { isMobile: isMobileViewport, isTablet } = useViewport()
 
-function updateIsMobileViewport(): void {
-  isMobileViewport.value = mobileMediaQuery?.matches ?? false
-}
+const missingPhotoPages = computed(() => collectPhotoSlotPreview(store.order?.journalPages ?? []))
+const placementFacts = computed(() => photoFacts(store.order?.journalPages ?? []))
+const hasAutoFillSlots = computed(() => placementFacts.value.some(canAutoPlaceCustomerPhoto))
+const hasUnusedPhotos = computed(() => unusedGalleryPhotos(placementFacts.value, photos.value).length > 0)
+const distributeLabel = computed(() => isMobileViewport.value ? 'Авторасстановка' : 'Распределить автоматически')
+const canDistribute = computed(() =>
+  !distributing.value && !uploading.value && hasAutoFillSlots.value && hasUnusedPhotos.value,
+)
+const missingPhotoCount = computed(() => countEmptyPhotoSlots(missingPhotoPages.value))
+const photosToUpload = computed(() => countPhotosToUpload(store.order?.journalPages ?? []))
 
-// The exact number of photo-placeholder slots across the whole journal — how many photos this
-// specific journal (magazine type + spread count) actually needs, not a generic recommendation.
-const requiredPhotoCount = computed(() => {
-  let count = 0
-  for (const page of store.order?.journalPages ?? []) {
-    const leaves = flattenTree(normalizeCanvasData(page.pageSnapshot).elements)
-    count += leaves.filter((leaf) => isPhotoElement(leaf)).length
-  }
-  return count
-})
-
-interface CoverSlot {
-  elementId: string
-  url: string | null
-}
-
-// The cover's own photo-placeholder element(s) — usually just one, but a collage-style cover
-// template could have more. Shown as its own picker (not left to auto-placement's page order)
-// since the cover is the one photo the user is most likely to want to choose deliberately.
-const coverPage = computed(() => store.order?.journalPages.find((page) => page.slotType === 'COVER') ?? null)
-const coverSlots = computed<CoverSlot[]>(() => {
-  const page = coverPage.value
-  if (!page) {
-    return []
-  }
-  const leaves = flattenTree(normalizeCanvasData(page.pageSnapshot).elements)
-  const valueByElementId = new Map(page.placeholderValues.map((value) => [value.elementId, value]))
-  return leaves
-    .filter((leaf) => isPhotoElement(leaf))
-    .map((leaf) => ({ elementId: leaf.id, url: valueByElementId.get(leaf.id)?.jsonValue?.url ?? null }))
-})
-
-// Picking a photo for a specific slot from the gallery — used by both the dedicated cover picker
-// above and the "pick" icon on any empty slot in the book (see `openPhotoPicker`/`pick-photo`).
+// Picking a photo for a specific slot from the gallery — the "+" on an empty slot in the book,
+// including the cover.
 const pickerTarget = ref<{ journalPageId: string; elementId: string } | null>(null)
 
-function openCoverPicker(elementId: string): void {
-  if (!coverPage.value) {
-    return
-  }
-  openPhotoPicker(coverPage.value.id, elementId)
-}
+const pickerIsCover = computed(
+  () =>
+    store.order?.journalPages.find((page) => page.id === pickerTarget.value?.journalPageId)?.slotType ===
+    'COVER',
+)
 
 function openPhotoPicker(journalPageId: string, elementId: string): void {
   pickerTarget.value = { journalPageId, elementId }
@@ -541,6 +559,23 @@ function openPhotoPicker(journalPageId: string, elementId: string): void {
 
 function closePhotoPicker(): void {
   pickerTarget.value = null
+}
+
+function handlePickerUploaded(photo: GalleryPhoto): void {
+  phoneUpload.noteFromDesktop(photo.id)
+  photos.value = prependUniqueById(photos.value, photo)
+}
+
+function onPickerUploadBusy(active: boolean): void {
+  if (active) {
+    phoneUpload.holdAutoPlace()
+    return
+  }
+  phoneUpload.releaseAutoPlace()
+}
+
+function openPhoneUpload(): void {
+  void phoneUpload.openDialog()
 }
 
 async function handlePickerSelect(url: string): Promise<void> {
@@ -561,7 +596,10 @@ async function handlePickerSelect(url: string): Promise<void> {
 // The book jumps here (no flip animation) when the user clicks a usage badge/list entry — see
 // `handleUsageClick`/`goToUsage`. `pulsingPageIds` briefly highlights the same page, same pattern
 // as QuestionnairePage.vue's own post-answer pulse.
+const bodyInnerRef = ref<HTMLElement | null>(null)
 const focusPageId = ref<string | null>(null)
+const focusElementId = ref<string | null>(null)
+const focusNonce = ref(0)
 const pulsingPageIds = ref<Set<string>>(new Set())
 // Mirrors QuestionnaireBook's own built-in nav state — see `hide-nav`/`update:viewing` on its
 // usage above; only actually read on mobile (.photo-upload-page__book-hint), but harmless to keep
@@ -573,14 +611,26 @@ const bookRef = ref<InstanceType<typeof QuestionnaireBook> | null>(null)
 // Mirrors QuestionnaireBook's own mobile view-format toggle — see .photo-upload-page__book-column
 // --spread-view below, which shrinks the column back down when there's no page-mode enlargement
 // left to use its extra height for.
-const isSpreadView = ref(false)
+const isSpreadView = ref(true)
 // Lets the visitor close .photo-upload-page__book-hint once they've read it — just for this visit
 // (resets on reload), not persisted, since it's a one-line instructional hint, not a setting.
 const bookHintDismissed = ref(false)
 let pulseTimer: ReturnType<typeof setTimeout> | null = null
 
-function jumpTo(journalPageId: string): void {
+function revealJournal(): void {
+  if (!isMobileViewport.value) {
+    return
+  }
+  nextTick(() => {
+    bodyInnerRef.value?.scrollTo({ top: 0, behavior: 'smooth' })
+  })
+}
+
+function jumpTo(journalPageId: string, elementId?: string | null): void {
+  focusElementId.value = elementId ?? null
   focusPageId.value = journalPageId
+  focusNonce.value += 1
+  revealJournal()
   if (pulseTimer) {
     clearTimeout(pulseTimer)
   }
@@ -645,7 +695,7 @@ const usageModalEntries = computed<PhotoUsage[]>(
 function handleUsageClick(url: string): void {
   const usage = usageByUrl.value.get(url) ?? []
   if (usage.length === 1) {
-    jumpTo(usage[0].journalPageId)
+    jumpTo(usage[0].journalPageId, usage[0].elementId)
     return
   }
   if (usage.length > 1) {
@@ -654,36 +704,21 @@ function handleUsageClick(url: string): void {
 }
 
 function goToUsage(entry: PhotoUsage): void {
-  jumpTo(entry.journalPageId)
+  jumpTo(entry.journalPageId, entry.elementId)
   usageModalPhotoUrl.value = null
 }
 
 // Same base-layer materialization QuestionnairePage.vue uses for the book preview — no live
 // overlay needed here, since nothing on this page edits any placeholder value.
-const canvasDataByPageId = computed(() => {
-  const map = new Map<string, ReturnType<typeof materializeCanvasData>>()
-  for (const page of store.order?.journalPages ?? []) {
-    map.set(page.id, materializeCanvasData(normalizeCanvasData(page.pageSnapshot), page.placeholderValues))
-  }
-  return map
-})
+const canvasDataByPageId = computed(() => presentCustomerPages(store.order?.journalPages ?? []))
 
-/** Mirrors QuestionnairePage.vue's ensureOrderLoaded 1-1: a local draft only exists once the user
- * has already gone through CreateOrderPage in this session — a cold URL hit for a guest has
- * nothing to load. */
+/** A guest `local-*` URL is restored from localStorage after a reload. A real order is fetched
+ * from the server. */
 async function ensureOrderLoaded(): Promise<void> {
-  if (store.order?.id === orderId.value) {
-    return
-  }
-
-  if (orderId.value.startsWith('local-')) {
-    throw new Error(
-      'Черновик заказа был потерян (например, из-за обновления страницы) — начните заново.',
-    )
-  }
-
-  await store.loadOrder(orderId.value)
+  await ensureOrderForRoute(orderId.value, store)
 }
+
+let pendingFocusPageId: string | null = null
 
 async function load(): Promise<void> {
   isLoading.value = true
@@ -695,52 +730,69 @@ async function load(): Promise<void> {
       throw new Error('Заказ не найден.')
     }
     photos.value = await photoGalleryApi.list(galleryScope.value)
+    phoneUpload.noteAll(photos.value)
+    phoneUpload.restore()
+    pendingFocusPageId = readFocusPageFromNavigation()
   } catch (err: unknown) {
     loadErrorMessage.value = err instanceof Error ? err.message : 'Не удалось загрузить страницу.'
   } finally {
     isLoading.value = false
   }
-}
 
-/** The next empty photo-placeholder slot to auto-fill, in journal order — skips any element with
- * its own `questionKey` (a slot the anketa's IMAGE/GALLERY questions own; auto-placement would
- * fight over it, since a direct placeholder write here is marked OVERRIDDEN and would permanently
- * block that question's own answer from ever syncing into it — see `applyLocalPlaceholders`), and
- * skips the COVER entirely — that's a deliberate choice via `coverSlots`/`openCoverPicker` above,
- * not something the first upload should just happen to land on. */
-function findNextEmptyAutoFillSlot(): { journalPageId: string; elementId: string } | null {
-  for (const page of store.order?.journalPages ?? []) {
-    if (page.slotType === 'COVER') {
-      continue
-    }
-    const leaves = flattenTree(normalizeCanvasData(page.pageSnapshot).elements)
-    const valueByElementId = new Map(page.placeholderValues.map((value) => [value.elementId, value]))
-
-    for (const leaf of leaves) {
-      if (!isPhotoElement(leaf) || leaf.questionKey) {
-        continue
-      }
-      if (valueByElementId.get(leaf.id)?.jsonValue?.url?.trim()) {
-        continue
-      }
-      return { journalPageId: page.id, elementId: leaf.id }
-    }
+  if (pendingFocusPageId) {
+    const pageId = pendingFocusPageId
+    pendingFocusPageId = null
+    await nextTick()
+    const slotIds =
+      missingPhotoPages.value.find((page) => page.journalPageId === pageId)?.slots.map((slot) => slot.elementId) ??
+      []
+    jumpTo(pageId, preferredEmptySlotElementId(canvasDataByPageId.value.get(pageId), slotIds))
   }
-  return null
 }
 
-async function autoPlacePhoto(url: string): Promise<void> {
-  const slot = findNextEmptyAutoFillSlot()
-  if (!slot) {
+function readFocusPageFromNavigation(): string | null {
+  const pageId = history.state?.focusJournalPageId
+  if (typeof pageId !== 'string') {
+    return null
+  }
+  const nextState = { ...history.state }
+  delete nextState.focusJournalPageId
+  history.replaceState(nextState, '')
+  return pageId
+}
+
+function markPhotoLoaded(id: string, event: Event): void {
+  onImageLoad(id, event)
+  if (loadedPhotoIds.value.has(id)) {
     return
   }
+  const next = new Set(loadedPhotoIds.value)
+  next.add(id)
+  loadedPhotoIds.value = next
+}
+
+async function distributePhotos(): Promise<void> {
+  if (!store.order || !canDistribute.value) {
+    return
+  }
+
+  distributing.value = true
   try {
-    await store.savePlaceholders(slot.journalPageId, [
-      { elementId: slot.elementId, valueType: 'PHOTO', jsonValue: { url } },
-    ])
+    const result = applyAutoFillToJournalPages(store.order.journalPages, photos.value)
+    for (const changed of result.changedPages) {
+      await store.savePlaceholders(
+        changed.journalPageId,
+        [...changed.assignments.entries()].map(([elementId, url]) => ({
+          elementId,
+          valueType: 'PHOTO' as const,
+          jsonValue: { url },
+        })),
+      )
+    }
   } catch {
-    // Best-effort — the photo is still safely in the gallery either way; the user can place it
-    // manually later via the advanced editor if auto-placement failed.
+    uploadErrors.value = [...uploadErrors.value, 'Не удалось распределить фото.']
+  } finally {
+    distributing.value = false
   }
 }
 
@@ -750,16 +802,24 @@ async function uploadFiles(files: File[]): Promise<void> {
   }
 
   uploading.value = true
+  uploadTotal.value = files.length
+  uploadedCount.value = 0
   uploadErrors.value = []
+  phoneUpload.holdAutoPlace()
   try {
     uploadErrors.value = await runPhotoUploads(files, async (file) => {
-      const dimensions = await getImageDimensions(file).catch(() => undefined)
-      const uploaded = await photoGalleryApi.upload(galleryScope.value, file, dimensions)
-      photos.value = [uploaded, ...photos.value]
-      await autoPlacePhoto(uploaded.url)
+      try {
+        const dimensions = await getImageDimensions(file).catch(() => undefined)
+        const uploaded = await photoGalleryApi.upload(galleryScope.value, file, dimensions)
+        phoneUpload.noteFromDesktop(uploaded.id)
+        photos.value = prependUniqueById(photos.value, uploaded)
+      } finally {
+        uploadedCount.value += 1
+      }
     })
   } finally {
     uploading.value = false
+    phoneUpload.releaseAutoPlace()
   }
 }
 
@@ -776,11 +836,10 @@ function handleDrop(event: DragEvent): void {
   void uploadFiles(files)
 }
 
-/** Starts dragging an already-uploaded photo out of the grid — only while manual placement mode is
- * on, so an accidental drag (e.g. while reaching for the remove button) can't happen otherwise. The
- * URL travels as plain text; QuestionnaireBook/JournalSpreadThumbnail read it back on drop. */
+/** Desktop drag of a gallery thumb. Touch uses `usePhotoTouchDrag` — browsers do not start a
+ * native drag from a finger. */
 function handleDragStart(event: DragEvent, photo: GalleryPhoto): void {
-  if (!manualPlacementMode.value || !event.dataTransfer) {
+  if (!event.dataTransfer) {
     return
   }
   event.dataTransfer.setData('text/plain', photo.url)
@@ -795,76 +854,9 @@ async function handleDropPhoto(pageId: string, elementId: string, url: string): 
   }
 }
 
-// ── Touch drag-and-drop ──────────────────────────────────────────────────────────────────────
-// Native HTML5 DnD (draggable/@dragstart/@dragover/@drop, see handleDragStart above and
-// JournalSpreadThumbnail.vue's own drop handling) never fires from a touch gesture — most mobile
-// browsers don't start a native drag from touch at all. This is a parallel Pointer Events path,
-// mirroring SpreadManagerDialog.vue's own touch-compatible drag handle: a small handle icon on
-// each thumb starts the drag immediately on touch (touch-action: none, see CSS), while the rest
-// of the thumb keeps its default touch-action so swiping it still scrolls the row. An earlier
-// version tried to disambiguate "scroll" from "drag" on the whole thumb via a long-press timer —
-// unreliable in practice, since `touch-action: pan-x` lets the browser commit the gesture to
-// native scrolling (and fire pointercancel) as soon as movement starts, regardless of any JS
-// timer. A dedicated handle with touch-action: none sidesteps that entirely.
-const touchDrag = ref<{ photo: GalleryPhoto; x: number; y: number } | null>(null)
-
-function handleThumbPointerDown(event: PointerEvent, photo: GalleryPhoto): void {
-  // Was gated by a dedicated drag-handle icon rendered only on mobile (`v-if="isMobileViewport"`)
-  // — now the whole thumb starts the drag directly (on request), so this guard replaces that.
-  // The remove/usage buttons overlaid on the thumb stop this event from bubbling to them at all
-  // (`@pointerdown.stop` on each) — otherwise a tap on either would ALSO land here first, kick off
-  // a drag (preventDefault below), and the button's own click would never actually fire.
-  if (event.pointerType === 'mouse' || !isMobileViewport.value) {
-    return
-  }
-  event.preventDefault()
-  touchDrag.value = { photo, x: event.clientX, y: event.clientY }
-  window.addEventListener('pointermove', handleTouchDragMove)
-  window.addEventListener('pointerup', handleTouchDragEnd)
-  window.addEventListener('pointercancel', handleTouchDragCancel)
-}
-
-function handleTouchDragMove(event: PointerEvent): void {
-  if (!touchDrag.value) {
-    return
-  }
-  event.preventDefault()
-  touchDrag.value = { ...touchDrag.value, x: event.clientX, y: event.clientY }
-}
-
-function stopTouchDragTracking(): void {
-  window.removeEventListener('pointermove', handleTouchDragMove)
-  window.removeEventListener('pointerup', handleTouchDragEnd)
-  window.removeEventListener('pointercancel', handleTouchDragCancel)
-}
-
-function findDropTargetAt(clientX: number, clientY: number): { pageId: string; elementId: string } | null {
-  const el = document.elementFromPoint(clientX, clientY)
-  const elementNode = el?.closest('[data-element-id]') as HTMLElement | null
-  const pageNode = el?.closest('[data-page-id]') as HTMLElement | null
-  const elementId = elementNode?.dataset.elementId
-  const pageId = pageNode?.dataset.pageId
-  return elementId && pageId ? { pageId, elementId } : null
-}
-
-function handleTouchDragEnd(event: PointerEvent): void {
-  stopTouchDragTracking()
-  const drag = touchDrag.value
-  touchDrag.value = null
-  if (!drag) {
-    return
-  }
-
-  const target = findDropTargetAt(event.clientX, event.clientY)
-  if (target) {
-    void handleDropPhoto(target.pageId, target.elementId, drag.photo.url)
-  }
-}
-
-function handleTouchDragCancel(): void {
-  stopTouchDragTracking()
-  touchDrag.value = null
-}
+const { drag: photoTouchDrag, onPointerDown: onPhotoPointerDown } = usePhotoTouchDrag((target, url) => {
+  void handleDropPhoto(target.pageId, target.elementId, url)
+})
 
 const cropModal = reactive<{
   open: boolean
@@ -975,13 +967,14 @@ function goToPreviousStep(): void {
   void router.push({ name: 'create-order' })
 }
 
-/** The mobile stepper's own click-to-jump (see .photo-upload-page__stepper) — only ever called for
- * an already-completed step (< 2 here), never the active/future ones. */
+/** The mobile stepper's own click-to-jump (see .photo-upload-page__stepper). Step 1 is never
+ * clickable: this page only opens once a draft exists, and the journal type is that draft's
+ * foundation. The active step isn't clickable either; a later step is, once its content exists. */
 // Whether every photo slot in the journal is filled — this page's own "done" condition, reused by
 // the mobile stepper (see `isStepReachable`) to decide whether Анкета is safe to jump to directly.
 const photosComplete = computed(() => {
   const pages = store.order?.journalPages ?? []
-  return pages.length > 0 && !collectPhotoSlotPreview(pages).some((page) => page.slots.some((slot) => !slot.url))
+  return pages.length > 0 && !hasMissingCustomerPhotos(pages)
 })
 
 // Whether every required placeholder in the journal (photo AND text/AI-text) is filled — the same
@@ -989,23 +982,25 @@ const photosComplete = computed(() => {
 // Проверка/Оплата are safe to jump to directly.
 const contentComplete = computed(() => store.order != null && store.getSubmitValidationError() === null)
 
-/** Gates the mobile stepper's click-to-jump for a step AHEAD of this one (behind is always
- * allowed — see the template) — a step only becomes clickable once its own prerequisite content
- * actually exists, so jumping ahead can never land on a broken/empty page. */
+/** Gates the mobile stepper's click-to-jump for a step AHEAD of this one — a step only becomes
+ * clickable once its own prerequisite content actually exists, so jumping ahead can never land
+ * on a broken/empty page. Step 1 is intentionally absent: the journal type can't be revisited. */
 function isStepReachable(step: number): boolean {
   if (step === 3) {
     return photosComplete.value
   }
   if (step === 4 || step === 5) {
-    return contentComplete.value
+    return photosComplete.value && contentComplete.value
   }
   return false
 }
 
+function isStepperStepClickable(step: number): boolean {
+  return step !== 2 && isStepReachable(step)
+}
+
 function goToStep(step: number): void {
-  if (step === 1) {
-    void router.push({ name: 'create-order' })
-  } else if (step === 3) {
+  if (step === 3) {
     void router.push({ name: 'order-questionnaire', params: { orderId: orderId.value } })
   } else if (step === 4) {
     void router.push({ name: 'order-review', params: { orderId: orderId.value } })
@@ -1015,12 +1010,25 @@ function goToStep(step: number): void {
 }
 
 const incompletePhotosModalOpen = ref(false)
+/** `list` is the counter click (no deferral). `next` is «Продолжить», which can still postpone. */
+const holesModalMode = ref<'list' | 'next'>('list')
+
+function openHolesModal(mode: 'list' | 'next'): void {
+  holesModalMode.value = mode
+  incompletePhotosModalOpen.value = true
+}
+
+function goToMissingPage(journalPageId: string): void {
+  incompletePhotosModalOpen.value = false
+  const slotIds =
+    missingPhotoPages.value.find((page) => page.journalPageId === journalPageId)?.slots.map((slot) => slot.elementId) ??
+    []
+  jumpTo(journalPageId, preferredEmptySlotElementId(canvasDataByPageId.value.get(journalPageId), slotIds))
+}
 
 function goToNextStep(): void {
-  const incompletePages = collectPhotoSlotPreview(store.order?.journalPages ?? [])
-  const hasEmptySlots = incompletePages.some((page) => page.slots.some((slot) => !slot.url))
-  if (hasEmptySlots) {
-    incompletePhotosModalOpen.value = true
+  if (missingPhotoPages.value.length > 0) {
+    openHolesModal('next')
     return
   }
   void router.push({ name: 'order-questionnaire', params: { orderId: orderId.value } })
@@ -1034,20 +1042,18 @@ function continueWithoutPhotos(): void {
   void router.push({ name: 'order-questionnaire', params: { orderId: orderId.value } })
 }
 
+onBeforeRouteLeave(() => {
+  void phoneUpload.revoke()
+})
+
 onMounted(() => {
   void load()
-
-  mobileMediaQuery = window.matchMedia('(max-width: 767px)')
-  updateIsMobileViewport()
-  mobileMediaQuery.addEventListener('change', updateIsMobileViewport)
 })
 
 onBeforeUnmount(() => {
   if (pulseTimer) {
     clearTimeout(pulseTimer)
   }
-  mobileMediaQuery?.removeEventListener('change', updateIsMobileViewport)
-  stopTouchDragTracking()
 })
 </script>
 
@@ -1084,6 +1090,8 @@ onBeforeUnmount(() => {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .photo-upload-page__topbar-inner {
@@ -1103,6 +1111,10 @@ onBeforeUnmount(() => {
   @include mobile-only {
     display: none;
   }
+
+  @include tablet-only {
+    display: none;
+  }
 }
 
 // ── Mobile stepper — desktop keeps the thin .photo-upload-page__step-progress bar instead ──────
@@ -1118,6 +1130,9 @@ onBeforeUnmount(() => {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .photo-upload-page__stepper-item {
@@ -1138,6 +1153,9 @@ onBeforeUnmount(() => {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -1194,6 +1212,9 @@ onBeforeUnmount(() => {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .photo-upload-page__stepper-label {
@@ -1210,6 +1231,9 @@ onBeforeUnmount(() => {
   .photo-upload-page__stepper-item--done & {
     color: $text-secondary;
   }
+
+  @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 .photo-upload-page__brand {
@@ -1341,6 +1365,11 @@ onBeforeUnmount(() => {
     padding: $spacing-3;
     border: none;
     border-radius: 16px;
+    // Column, not the desktop row that centers the book: the view-toggle sits in the toolbar
+    // under the frame, and centering a book taller than this card was clipping that button away.
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
     // QuestionnaireBook's own page-mode clip (`.questionnaire-book__page-mode-layer--clipped`)
     // bounds the enlarged frame to ITS OWN box, which should match this card's inner content area
     // — but this is the actual visual boundary that matters (the rounded pink card itself), so it
@@ -1353,6 +1382,46 @@ onBeforeUnmount(() => {
 
     &::before {
       display: none;
+    }
+
+    :deep(.questionnaire-book) {
+      // Fill the card so the toolbar (the spread/page toggle) stays inside the 460px clip
+      // instead of being laid out below it.
+      flex: 1 1 auto;
+      align-self: stretch;
+      min-height: 0;
+      width: 100%;
+      height: 100%;
+      max-height: 100%;
+    }
+  }
+}
+
+// Sits on the card itself, above the enlarged spread. The book's own toolbar toggle is clipped
+// once the frame fills this fixed-height card, so the photo step draws the same icon here.
+.photo-upload-page__view-toggle {
+  display: none;
+
+  @include mobile-only {
+    position: absolute;
+    z-index: 6;
+    bottom: $spacing-3;
+    left: calc(50% + 58px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid $accent;
+    border-radius: 50%;
+    background: $white;
+    color: $accent-deep;
+    cursor: pointer;
+
+    :deep(.v-icon) {
+      width: 14px !important;
+      height: 14px !important;
+      font-size: 14px !important;
     }
   }
 }
@@ -1385,6 +1454,21 @@ onBeforeUnmount(() => {
     // Right padding clears .photo-upload-page__book-hint-close, absolutely positioned into the
     // corner (on request) rather than sitting inline as a fourth item in this row.
     padding: $spacing-2 $spacing-8 $spacing-2 $spacing-2;
+    border-radius: $radius-md;
+    background: $bg-tertiary;
+  }
+
+  @include tablet-only {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: $spacing-2;
+    margin-top: $spacing-3;
+    margin-bottom: $spacing-3;
+    // The close control is in the row, so the bar grows around it instead of
+    // letting a 44px absolute button hang onto the photos.
+    padding: $spacing-2;
     border-radius: $radius-md;
     background: $bg-tertiary;
   }
@@ -1432,35 +1516,49 @@ onBeforeUnmount(() => {
     background: $bg-elevated;
     color: $text-secondary;
   }
+
+  @include tablet-only {
+    position: static;
+    align-self: center;
+    flex-shrink: 0;
+  }
 }
 
 // ── Mobile-only round prev/next arrows over the book, same as the reference design — desktop
 // keeps QuestionnaireBook's own built-in arrows (only hidden on mobile via hide-nav). ───────────
+@mixin photo-book-edge-arrow {
+  display: flex;
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 50%;
+  background: $bg-elevated;
+  color: $text-primary;
+  box-shadow: 0 2px 8px rgba($black, 0.16);
+  cursor: pointer;
+  transition: opacity 150ms ease;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
 .photo-upload-page__book-arrow {
   display: none;
 
   @include mobile-only {
-    display: flex;
-    position: absolute;
-    top: 50%;
-    z-index: 2;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    transform: translateY(-50%);
-    border: none;
-    border-radius: 50%;
-    background: $bg-elevated;
-    color: $text-primary;
-    box-shadow: 0 2px 8px rgba($black, 0.16);
-    cursor: pointer;
-    transition: opacity 150ms ease;
+    @include photo-book-edge-arrow;
+  }
 
-    &:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
+  @include tablet-only {
+    @include photo-book-edge-arrow;
   }
 }
 
@@ -1470,10 +1568,18 @@ onBeforeUnmount(() => {
     // it, so it reads as attached to the page edge itself instead of floating inside the card.
     left: -6px;
   }
+
+  @include tablet-only {
+    left: -6px;
+  }
 }
 
 .photo-upload-page__book-arrow--next {
   @include mobile-only {
+    right: -6px;
+  }
+
+  @include tablet-only {
     right: -6px;
   }
 }
@@ -1565,6 +1671,13 @@ onBeforeUnmount(() => {
     font-weight: $font-weight-bold !important;
     line-height: 1.15 !important;
   }
+
+  @include tablet-step-heading;
+}
+
+.photo-upload-page__retention {
+  max-width: 480px;
+  margin: $spacing-2 0 0;
 }
 
 .photo-upload-page__subtitle {
@@ -1578,6 +1691,14 @@ onBeforeUnmount(() => {
     // below still never scrolls off-screen regardless of how tall this ends up: it's `flex: 1` in
     // a fixed-height column (see .photo-upload-page__book-column), so it just shrinks to absorb
     // whatever space a longer description takes here instead.
+  }
+
+  @include tablet-step-description;
+
+  // The 480px cap stopped the sentence short of the tablet row and left an empty
+  // band beside it. Let the line use the content width.
+  @include tablet-only {
+    max-width: none;
   }
 }
 
@@ -1635,130 +1756,164 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 
-.photo-upload-page__stats {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: $spacing-3;
-  margin-top: $spacing-4;
-
-  @include mobile-only {
-    display: none;
-  }
-}
-
-.photo-upload-page__stats-count {
-  font-weight: $font-weight-semibold;
-  color: $text-primary;
-}
-
-// ── Mobile-only "Ваши фотографии" progress — see .photo-upload-page__stats above (desktop) ────
-.photo-upload-page__mobile-stats {
-  display: none;
-
-  @include mobile-only {
-    display: block;
-    margin-top: $spacing-2;
-  }
-}
-
-.photo-upload-page__mobile-stats-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: $spacing-2;
-  margin-bottom: 4px;
-}
-
-.photo-upload-page__mobile-stats-title {
-  font-size: $font-size-caption;
-  font-weight: $font-weight-semibold;
-  color: $text-primary;
-}
-
-.photo-upload-page__mobile-stats-count {
-  font-size: 10px;
-  color: $text-secondary;
-  white-space: nowrap;
-}
-
-// ── Cover photo picker ────────────────────────────────────────────────────────────────────
-.photo-upload-page__cover {
-  margin-top: $spacing-4;
-  padding-top: $spacing-4;
-  border-top: 1px solid $border-light;
-
-  @include mobile-only {
-    margin-top: $spacing-2;
-    padding-top: 0;
-    border-top: none;
-  }
-}
-
-.photo-upload-page__cover-title {
-  margin: 0 0 $spacing-3;
-  font-weight: $font-weight-semibold;
-  color: $text-primary;
-
-  // Same size as .photo-upload-page__mobile-stats-title ("Ваши фотографии"), on request.
-  @include mobile-only {
-    margin-bottom: $spacing-2;
-    font-size: $font-size-caption;
-  }
-}
-
-.photo-upload-page__cover-slots {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $spacing-4;
-
-  @include mobile-only {
-    gap: $spacing-3;
-  }
-}
-
-.photo-upload-page__cover-slot {
-  display: flex;
+// Desktop: «С телефона» and «Распределить автоматически» share one row, the counter sits under them.
+// Keep the phone action beside the counter, including while uploads are in progress.
+.photo-upload-page__place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: $spacing-2;
+  row-gap: $spacing-3;
   align-items: center;
-  gap: $spacing-3;
-
-  @include mobile-only {
-    gap: $spacing-2;
-
-    .v-btn {
-      height: 24px;
-      padding-inline: 8px;
-      font-size: 10px;
-
-      :deep(.v-btn__content) {
-        font-size: 10px;
-      }
-    }
-  }
+  margin-top: $spacing-3;
 }
 
-.photo-upload-page__cover-preview {
+.photo-upload-page__phone {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64px;
-  height: 64px;
-  flex-shrink: 0;
-  border-radius: $radius-md;
-  overflow: hidden;
-  background: $bg-muted;
+  gap: $spacing-2;
+  min-width: 0;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid $border-default;
+  border-radius: $radius-lg;
+  background: $bg-elevated;
+  color: $text-primary;
+  font: inherit;
+  font-size: $font-size-body-sm;
+  font-weight: $font-weight-semibold;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 
-  @include mobile-only {
-    width: 44px;
-    height: 44px;
+  &:hover {
+    border-color: $accent;
+    background: $accent-tint;
+  }
+}
+
+.photo-upload-page__distribute {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-2;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid $accent;
+  border-radius: $radius-lg;
+  background: $bg-elevated;
+  color: $accent;
+  font: inherit;
+  font-size: $font-size-body-sm;
+  font-weight: $font-weight-semibold;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+
+  &:hover:not(:disabled) {
+    border-color: $accent-deep;
+    background: $accent-tint;
   }
 
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
+}
+
+.photo-upload-page__stats {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: $spacing-2;
+  margin: 0;
+  font-size: $font-size-body-sm;
+  font-weight: $font-weight-semibold;
+  color: $text-primary;
+}
+
+.photo-upload-page__placed {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: $spacing-2;
+  align-items: flex-start;
+  margin: 0;
+  font-size: $font-size-body-sm;
+  line-height: 1.4;
+  color: $text-secondary;
+
+  .v-icon {
+    color: $accent-deep;
+    margin-top: 1px;
+  }
+}
+
+@include mobile-only {
+  .photo-upload-page__place {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: $spacing-1;
+    margin-top: $spacing-2;
+  }
+
+  .photo-upload-page__phone {
+    display: none;
+  }
+
+  .photo-upload-page__stats {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    gap: 2px $spacing-1;
+    font-size: 13px;
+  }
+
+  .photo-upload-page__distribute {
+    grid-column: 2;
+    grid-row: 1;
+    gap: $spacing-1;
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 13px;
+    // The visible button is 34px tall, the touch target stays 44px.
+    border: 5px solid transparent;
+    border-inline-width: 0;
+    border-radius: 16px;
+    background-clip: padding-box;
+    background-color: $accent-tint;
+    color: #962950;
+    white-space: normal;
+    line-height: 1.3;
+
+    &:hover:not(:disabled) {
+      background: $accent-tint padding-box;
+      border-color: transparent;
+    }
+
+    &:active:not(:disabled) {
+      background-color: #f8ccdd;
+    }
+  }
+
+  .photo-upload-page__placed {
+    grid-row: 2;
+  }
+}
+
+.photo-upload-page__stats-gap {
+  padding: 0;
+  border: none;
+  background: none;
+  color: $accent;
+  font: inherit;
+  font-weight: $font-weight-semibold;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 // ── Uploaded grid ──────────────────────────────────────────────────────────────────────────
@@ -1768,16 +1923,6 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: $spacing-3;
   margin-top: $spacing-4;
-
-  // Its only content is the "Расставить вручную"/"Готово" toggle — moot on mobile, where manual
-  // placement is always on (see isMobileViewport/manualPlacementMode).
-  @include mobile-only {
-    display: none;
-  }
-}
-
-.photo-upload-page__manual-hint {
-  margin: $spacing-1 0 0;
 
   @include mobile-only {
     display: none;
@@ -1817,13 +1962,19 @@ onBeforeUnmount(() => {
     justify-content: center;
     gap: 2px;
     padding: 2px;
-    // iOS Safari renders a `<button>` with its own native chrome (rounded corners, subtle
-    // gradient/inset edges) unless this is explicitly turned off — without it, that system
-    // styling was compositing over this element's own left/right border, leaving only the
-    // top/bottom dashes visibly drawn.
     -webkit-appearance: none;
     appearance: none;
-    border: 1.5px dashed $accent;
+    position: relative;
+    border: 0;
+
+    // Keep all four edges inside the scroll viewport, including at fractional zoom.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 1px;
+      pointer-events: none;
+      border: 2px dashed $accent;
+    }
     border-radius: 0;
     background: $white;
     cursor: pointer;
@@ -1831,8 +1982,11 @@ onBeforeUnmount(() => {
 
     &:hover,
     &:active {
-      border-color: $accent-deep;
       background: $accent-tint;
+
+      &::after {
+        border-color: $accent-deep;
+      }
     }
   }
 }
@@ -1897,6 +2051,27 @@ onBeforeUnmount(() => {
     &:active {
       cursor: grabbing;
     }
+  }
+
+  &--loading img {
+    opacity: 0;
+  }
+}
+
+.photo-upload-page__thumb-shimmer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, $bg-muted 0%, $bg-elevated 45%, $bg-muted 100%);
+  background-size: 200% 100%;
+  animation: photo-upload-shimmer 1.15s ease-in-out infinite;
+}
+
+@keyframes photo-upload-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
   }
 }
 
@@ -1985,6 +2160,8 @@ onBeforeUnmount(() => {
   @include mobile-only {
     padding-block: $spacing-2;
   }
+
+  @include tablet-landscape-actions;
 }
 
 .photo-upload-page__actions-inner {
@@ -2054,76 +2231,228 @@ onBeforeUnmount(() => {
   border-bottom: none;
 }
 
-// ── Incomplete-photos confirm modal ───────────────────────────────────────────────────────────
-// Same visual language as MissingContentModal.vue's own BaseModal-based notice (icon circle,
-// centered title/subtitle, full-width stacked actions) — kept as its own local style here since
-// this modal's copy/actions are specific to Шаг 2 and it's used from nowhere else.
-.photo-upload-page__incomplete {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: $spacing-3;
-  width: min(100%, 400px);
-  margin-inline: auto;
-  padding-top: $spacing-2;
-  text-align: center;
-}
-
-.photo-upload-page__incomplete-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 3.5rem;
-  height: 3.5rem;
-  flex-shrink: 0;
-  border-radius: 9999px;
-  background: $accent;
-}
-
-.photo-upload-page__incomplete-title {
-  margin: 0;
-  font-family: $font-family-display;
-  font-size: $font-size-h4;
-  font-weight: $font-weight-semibold;
-  color: $text-primary;
-}
-
-.photo-upload-page__incomplete-subtitle {
-  margin: 0;
-  font-size: $font-size-body-sm;
-  line-height: 1.5;
-  color: $text-secondary;
-}
-
-.photo-upload-page__incomplete-actions {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-2;
-  width: 100%;
-  margin-top: $spacing-2;
-
-  .v-btn {
-    text-transform: none;
-  }
-}
-
-// ── Touch drag ghost — see handleThumbHandlePointerDown ───────────────────────────────────────
-.photo-upload-page__drag-ghost {
-  position: fixed;
-  z-index: 200;
-  width: 64px;
-  height: 64px;
-  pointer-events: none;
-  border-radius: $radius-md;
-  overflow: hidden;
-  box-shadow: 0 8px 24px rgba($black, 0.28);
-  transform: translate(-50%, -50%) scale(1.08);
-
-  img {
-    width: 100%;
+@include tablet-portrait {
+  // Column stack, like the phone: title, a large book, then a compact gallery.
+  // Landscape keeps the side-by-side row (journal left, upload right).
+  .photo-upload-page__body-inner {
+    flex-direction: column;
     height: 100%;
-    object-fit: cover;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .photo-upload-page__intro-mobile {
     display: block;
+    flex-shrink: 0;
+    padding-top: $spacing-2;
+  }
+
+  .photo-upload-page__intro {
+    display: none;
+  }
+
+  .photo-upload-page__book-column {
+    flex: 0 0 auto;
+    height: min(52dvh, 520px);
+    min-height: 380px;
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid $border-light;
+    padding: $spacing-3 $spacing-4;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+
+    &::before {
+      display: none;
+    }
+
+    :deep(.questionnaire-book) {
+      flex: 1 1 auto;
+      align-self: stretch;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+    }
+  }
+
+  // Page mode needs the extra height the phone card uses so one page fills the frame
+  // and only a sliver of the other half remains.
+  .photo-upload-page__book-column--page-mode {
+    height: min(68dvh, 640px);
+    min-height: 460px;
+  }
+
+  .photo-upload-page__main::after {
+    display: none;
+  }
+
+  .photo-upload-page__main-scroll {
+    padding-block: $spacing-3 $spacing-4;
+    padding-inline: $spacing-4;
+  }
+
+  .photo-upload-page__container {
+    max-width: none;
   }
 }
+
+// Photo picking is the same compact row in both tablet orientations: a dashed
+// add tile and a horizontal strip. The wide dropzone stays on desktop.
+@include tablet-only {
+  .photo-upload-page__dropzone {
+    display: none;
+  }
+
+  .photo-upload-page__add-tile {
+    display: flex;
+    flex: 0 0 72px;
+    width: 72px;
+    height: 72px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 2px;
+    appearance: none;
+    border: 1.5px dashed $accent;
+    background: $white;
+    color: $accent-deep;
+    cursor: pointer;
+  }
+
+  .photo-upload-page__grid {
+    display: flex;
+    align-items: flex-start;
+    gap: $spacing-2;
+  }
+
+  .photo-upload-page__thumbs-scroll {
+    display: flex;
+    gap: $spacing-2;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .photo-upload-page__thumb {
+    flex: 0 0 72px;
+    width: 72px;
+    height: 72px;
+    touch-action: none;
+  }
+}
+
+// The phone column is taller than the viewport (fixed book + gallery). Locking the page to
+// 100vh left the gallery past the scrollport. Let the document scroll and keep the actions
+// stuck to the bottom so the strip can be brought above the bar.
+@include mobile-only {
+  .photo-upload-page {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .photo-upload-page__body,
+  .photo-upload-page__body-inner {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+
+  .photo-upload-page__main-scroll {
+    padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .photo-upload-page__actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    padding-bottom: calc(#{$spacing-2} + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@include tablet-landscape {
+  // Journal on the left, upload on the right. The drag hint lives in the upload column.
+  .photo-upload-page__body-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 54%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .photo-upload-page__intro-mobile {
+    display: none;
+  }
+
+  .photo-upload-page__book-column {
+    grid-column: 1;
+    grid-row: 1;
+    flex: none;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    padding: $spacing-4;
+    border-right: 1px solid $border-light;
+    border-bottom: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+
+    :deep(.questionnaire-book) {
+      flex: 1 1 auto;
+      align-self: stretch;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+    }
+  }
+
+  .photo-upload-page__main {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .photo-upload-page__container {
+    max-width: none;
+  }
+
+  .photo-upload-page__btn-back,
+  .photo-upload-page__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
+  }
+}
+
+@include touch-from-tablet {
+  .photo-upload-page__thumb {
+    touch-action: none;
+  }
+
+  .photo-upload-page__thumb-remove,
+  .photo-upload-page__book-hint-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .photo-upload-page__btn-back,
+  .photo-upload-page__btn-next,
+  .photo-upload-page__phone,
+  .photo-upload-page__distribute,
+  .photo-upload-page__usage-item {
+    min-height: 44px;
+  }
+}
+
 </style>

@@ -2,17 +2,24 @@ import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { mapTree, walkTree } from '@/modules/editor/utils/element-tree.util'
 import type { GalleryPhoto } from '../api/photo-gallery.api'
+import { photoFacts } from './missing-photos.util'
+import { collectAutoFillTargets, type CustomerPhotoFact } from './photo-slot-rules.util'
+import { samePhotoUrl } from './strip-photo-url.util'
 import type { JournalPage } from '../types/order.types'
 
 export interface AutoFillPlaceholder {
   elementId: string
   aspectRatio: number
+  /** Slot area in page points. Missing when the caller only knows the aspect. */
+  area?: number
 }
 
 export interface AutoFillPhoto {
   id: string
   url: string
   aspectRatio: number
+  /** Pixel area. Null when the file was stored without dimensions. */
+  area?: number | null
 }
 
 type OrientationBucket = 'landscape' | 'portrait' | 'square'
@@ -27,59 +34,65 @@ function getOrientationBucket(aspectRatio: number): OrientationBucket {
   return 'square'
 }
 
-/** Lower is better. Orientation mismatch dominates the score; within the same orientation,
- * ranked by how close the aspect ratios are (log-ratio so e.g. 2:1 vs 1:1 and 1:1 vs 1:2 score
- * the same distance). */
-function matchScore(placeholderAspect: number, photoAspect: number): number {
+/** Lower is better. Orientation mismatch dominates. Within one orientation, aspect closeness
+ * and relative size both count: a large photo should land in a large slot, a small one in a
+ * small slot. Shares are relative to the current pools so page-points and pixels can be compared. */
+function matchScore(
+  placeholder: AutoFillPlaceholder,
+  photo: AutoFillPhoto,
+  maxSlotArea: number,
+  maxPhotoArea: number,
+): number {
   const orientationPenalty =
-    getOrientationBucket(placeholderAspect) === getOrientationBucket(photoAspect) ? 0 : 10
-  const aspectDistance = Math.abs(Math.log(placeholderAspect) - Math.log(photoAspect))
-  return orientationPenalty + aspectDistance
-}
-
-function findBestMatch(pool: AutoFillPhoto[], placeholder: AutoFillPlaceholder): AutoFillPhoto | null {
-  let best: AutoFillPhoto | null = null
-  let bestScore = Infinity
-
-  for (const photo of pool) {
-    const score = matchScore(placeholder.aspectRatio, photo.aspectRatio)
-    if (score < bestScore) {
-      bestScore = score
-      best = photo
-    }
-  }
-
-  return best
+    getOrientationBucket(placeholder.aspectRatio) === getOrientationBucket(photo.aspectRatio) ? 0 : 10
+  const aspectDistance = Math.abs(Math.log(placeholder.aspectRatio) - Math.log(photo.aspectRatio))
+  const slotArea = placeholder.area ?? 0
+  const photoArea = photo.area ?? 0
+  const sizePenalty =
+    slotArea > 0 && photoArea > 0 && maxSlotArea > 0 && maxPhotoArea > 0
+      ? Math.abs(slotArea / maxSlotArea - photoArea / maxPhotoArea) * 2
+      : 0
+  return orientationPenalty + aspectDistance + sizePenalty
 }
 
 /** Best-effort, never blocks: assigns as many placeholders as it reasonably can and leaves the
- * rest for the caller to report as unfilled. Placeholders are matched in the order given — the
- * caller controls page/tree ordering, this only does the pairing. Each photo is used at most
- * once — if there are more empty placeholders than photos, the leftover placeholders stay empty
- * rather than repeat a photo elsewhere in the journal. */
+ * rest for the caller to report as unfilled. Pairing is global — the best slot/photo pair is
+ * taken first — so a small slot listed earlier cannot claim the only photo that fits a large
+ * slot. Each photo is used at most once. */
 export function matchPhotosToPlaceholders(
   placeholders: AutoFillPlaceholder[],
   photos: AutoFillPhoto[],
 ): Map<string, string> {
   const assignments = new Map<string, string>()
+  const remainingSlots = [...placeholders]
+  const remainingPhotos = [...photos]
 
-  if (placeholders.length === 0 || photos.length === 0) {
-    return assignments
-  }
+  while (remainingSlots.length > 0 && remainingPhotos.length > 0) {
+    const maxSlotArea = Math.max(0, ...remainingSlots.map((slot) => slot.area ?? 0))
+    const maxPhotoArea = Math.max(0, ...remainingPhotos.map((photo) => photo.area ?? 0))
+    let bestSlot = 0
+    let bestPhoto = 0
+    let bestScore = Infinity
 
-  const usedPhotoIds = new Set<string>()
-
-  for (const placeholder of placeholders) {
-    const pool = photos.filter((photo) => !usedPhotoIds.has(photo.id))
-    if (pool.length === 0) {
-      break
+    for (let slotIndex = 0; slotIndex < remainingSlots.length; slotIndex += 1) {
+      for (let photoIndex = 0; photoIndex < remainingPhotos.length; photoIndex += 1) {
+        const score = matchScore(
+          remainingSlots[slotIndex],
+          remainingPhotos[photoIndex],
+          maxSlotArea,
+          maxPhotoArea,
+        )
+        if (score < bestScore) {
+          bestScore = score
+          bestSlot = slotIndex
+          bestPhoto = photoIndex
+        }
+      }
     }
 
-    const best = findBestMatch(pool, placeholder)
-    if (best) {
-      assignments.set(placeholder.elementId, best.url)
-      usedPhotoIds.add(best.id)
-    }
+    assignments.set(remainingSlots[bestSlot].elementId, remainingPhotos[bestPhoto].url)
+    remainingSlots.splice(bestSlot, 1)
+    remainingPhotos.splice(bestPhoto, 1)
   }
 
   return assignments
@@ -97,51 +110,70 @@ export interface AutoFillJournalPagesResult {
   remainingEmptyCount: number
 }
 
+/** The button and the matcher must agree about photos already used in the journal. */
+export function unusedGalleryPhotos(facts: CustomerPhotoFact[], photos: GalleryPhoto[]): GalleryPhoto[] {
+  const used = facts.flatMap(({ userUrl, adminImageUrl }) => [userUrl, adminImageUrl])
+    .map((url) => url?.trim() ?? '')
+    .filter(Boolean)
+  return photos.filter((photo) => {
+    if (!photo.url || used.some((url) => samePhotoUrl(url, photo.url))) return false
+    used.push(photo.url)
+    return true
+  })
+}
+
 /** Fills empty photo-placeholders across every page — leaves anything already set by the user
  * (manually or by a previous auto-fill run) untouched. Pure function: doesn't touch stores or the
  * network, so the same logic runs identically for a guest's in-memory draft and a real order. */
 export function applyAutoFillToJournalPages(
   journalPages: JournalPage[],
   photos: GalleryPhoto[],
+  onlyPageIds?: ReadonlySet<string>,
 ): AutoFillJournalPagesResult {
-  const availablePhotos: AutoFillPhoto[] = photos
-    .filter((photo): photo is GalleryPhoto & { width: number; height: number } =>
-      Boolean(photo.width && photo.height),
-    )
-    .map((photo) => ({ id: photo.id, url: photo.url, aspectRatio: photo.width / photo.height }))
+  const facts = photoFacts(journalPages)
+  const targets = collectAutoFillTargets(facts, onlyPageIds)
+  const eligible = new Map<string, Set<string>>()
+  for (const { journalPageId, elementId } of targets) {
+    const ids = eligible.get(journalPageId) ?? new Set<string>()
+    ids.add(elementId)
+    eligible.set(journalPageId, ids)
+  }
 
-  const changedPages: AutoFillJournalPagesResult['changedPages'] = []
-  let filledCount = 0
-  let remainingEmptyCount = 0
-
-  // Shrinks as pages are processed — a photo used on one page must not be offered again for a
-  // later page. matchPhotosToPlaceholders only de-dupes *within* a single call, so cross-page
-  // uniqueness has to be enforced here, across calls.
-  let remainingPhotos = availablePhotos
-
-  for (const page of journalPages) {
+  const slots: AutoFillPlaceholder[] = []
+  const pages = journalPages.map((page) => {
     const canvas = normalizeCanvasData(page.pageSnapshot)
-    const emptyPlaceholders: AutoFillPlaceholder[] = []
-
+    // The same template (and element id) may occur on several spreads.
+    const keys = new Map<string, string>()
     walkTree(canvas.elements, (element) => {
-      if (element.type === 'photo-placeholder' && !element.defaultImageUrl) {
-        emptyPlaceholders.push({
-          elementId: element.id,
-          aspectRatio: element.size.width / element.size.height,
-        })
-      }
+      if (element.type !== 'photo-placeholder') return
+      if (!eligible.get(page.id)?.has(element.id)) return
+
+      const key = String(slots.length)
+      keys.set(element.id, key)
+      const width = Math.max(1, element.size.width)
+      const height = Math.max(1, element.size.height)
+      slots.push({ elementId: key, aspectRatio: width / height, area: width * height })
     })
+    return { page, canvas, keys }
+  })
 
-    if (emptyPlaceholders.length === 0) {
-      continue
-    }
+  const available: AutoFillPhoto[] = []
+  for (const photo of unusedGalleryPhotos(facts, photos)) {
+    available.push({
+      id: photo.id,
+      url: photo.url,
+      aspectRatio: photo.width && photo.height ? photo.width / photo.height : 1,
+      area: photo.width && photo.height ? photo.width * photo.height : null,
+    })
+  }
 
-    const assignments = matchPhotosToPlaceholders(emptyPlaceholders, remainingPhotos)
-    remainingEmptyCount += emptyPlaceholders.length - assignments.size
-
-    if (assignments.size > 0) {
-      const usedUrls = new Set(assignments.values())
-      remainingPhotos = remainingPhotos.filter((photo) => !usedUrls.has(photo.url))
+  const matches = matchPhotosToPlaceholders(slots, available)
+  const changedPages: AutoFillJournalPagesResult['changedPages'] = []
+  for (const { page, canvas, keys } of pages) {
+    const assignments = new Map<string, string>()
+    for (const [elementId, key] of keys) {
+      const url = matches.get(key)
+      if (url) assignments.set(elementId, url)
     }
 
     if (assignments.size === 0) {
@@ -161,7 +193,6 @@ export function applyAutoFillToJournalPages(
       return { ...leaf, defaultImageUrl: url, cropX: 0, cropY: 0, imageScale: 1 }
     })
 
-    filledCount += assignments.size
     changedPages.push({
       journalPageId: page.id,
       canvasData: { ...canvas, elements: nextElements },
@@ -169,5 +200,5 @@ export function applyAutoFillToJournalPages(
     })
   }
 
-  return { changedPages, filledCount, remainingEmptyCount }
+  return { changedPages, filledCount: matches.size, remainingEmptyCount: slots.length - matches.size }
 }

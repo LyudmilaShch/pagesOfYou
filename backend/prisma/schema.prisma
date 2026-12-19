@@ -45,13 +45,16 @@ enum OrderStatus {
   /// Оплата подтверждена
   PAID
 
-  /// Передан дизайнеру в работу
+  /// Макет готов. Только заказы «только макет» (fulfillment = LAYOUT)
+  READY
+
+  /// Устарело: в интерфейсе не выбирается, миграция переводит такие заказы в PAID
   IN_DESIGN
 
-  /// Дизайнер отправил макет пользователю на проверку
+  /// Устарело: в интерфейсе не выбирается, миграция переводит такие заказы в PAID
   DESIGN_REVIEW
 
-  /// Пользователь утвердил макет
+  /// Устарело: в интерфейсе не выбирается, миграция переводит такие заказы в PAID
   APPROVED
 
   /// Отправлен в типографию
@@ -95,9 +98,9 @@ enum QuestionType {
 
 /// Маркетинговый бейдж на карточке типа журнала
 enum BadgeType {
-  TOP // Топ продаж
+  TOP // Хит продаж
   NEW // Новинка
-  SALE // Скидка
+  SALE // Акция
   POPULAR // Популярный
   LIMITED // Ограниченная серия
 }
@@ -189,6 +192,8 @@ model User {
   /// Relative /uploads/... path (see `toStoredAssetPath`/`resolveAssetUrl`), same storage
   /// convention as `MagazineType.coverImage`.
   avatarUrl String?
+  designerNetwork String?
+  designerProfile String?
 
   /// Stable, human-friendly number shown in the UI (e.g. "Пользователь #142") until the user sets
   /// a real name — `id` is a cuid and unsuitable to show directly. Assigned automatically by the
@@ -285,14 +290,60 @@ model MagazineType {
   includedSpreads Int @default(8)
 
   /// Цена за каждые дополнительные 4 страницы (= 2 разворота) сверх includedSpreads. `null`/0 —
-  /// доплаты за доп. страницы нет.
+  /// доплаты за доп. страницы нет. Устарело: конструктор считает доплату по разворотам
+  /// (`layoutPricePerExtraSpread` / `printPricePerExtraSpread`).
   pricePerExtraFourPages Decimal? @db.Decimal(10, 2)
+
+  /// Макет (PDF) за базовый журнал. В шапке конструктора не меняется при добавлении разворотов.
+  layoutPrice Decimal? @db.Decimal(10, 2)
+
+  /// Печать за базовый журнал — стартовая «печать от» в шапке конструктора.
+  printPrice Decimal? @db.Decimal(10, 2)
+
+  /// Доплата к макету за каждый разворот сверх includedSpreads. В шапку не попадает —
+  /// только в точную сумму «Только макет» на последнем шаге.
+  layoutPricePerExtraSpread Decimal? @db.Decimal(10, 2)
+
+  /// Доплата к печати за каждый разворот сверх includedSpreads.
+  printPricePerExtraSpread Decimal? @db.Decimal(10, 2)
 
   /// Тип маркетингового бейджа (TOP / NEW / SALE / POPULAR / LIMITED).
   badgeType BadgeType?
 
   /// Произвольный текст бейджа. Если задан — используется вместо стандартного текста типа.
   badgeText String? @db.VarChar(50)
+
+  /// Прежняя общая стоимость макета и печати.
+  oldPrintPrice Decimal? @db.Decimal(10, 2)
+
+  /// Срок изготовления печатного журнала, короткая строка («3–4 дня»). Пусто — строка скрыта.
+  printLeadTime String? @db.VarChar(80)
+  /// Срок электронного журнала («1–2 дня»).
+  layoutLeadTime String? @db.VarChar(80)
+
+  /// Формат печатного варианта («A4», «Печатный»).
+  printFormat String? @db.VarChar(80)
+  /// Формат электронного варианта («PDF»).
+  layoutFormat String? @db.VarChar(80)
+
+  /// Материал печати («Мелованная бумага»). У макета обычно пусто.
+  printMaterial String? @db.VarChar(120)
+  layoutMaterial String? @db.VarChar(120)
+
+  /// Короткое описание варианта «С печатью» в модалке шага 1.
+  printVariantDescription String? @db.VarChar(300)
+  /// Короткое описание варианта «Без печати».
+  layoutVariantDescription String? @db.VarChar(300)
+
+  /// Подсказка «Доставка от … ₽» на печатном варианте. Не калькулятор доставки.
+  deliveryPriceFrom Decimal? @db.Decimal(10, 2)
+  /// Плашка на электронном варианте, например «Бесплатно». Пусто — плашка скрыта.
+  layoutDeliveryNote String? @db.VarChar(40)
+
+  /// Текст блока «Как рассчитывается цена?» на шаге 1.
+  priceExplanation String? @db.Text
+  /// Дополнительный абзац за кнопкой «Подробнее». Пусто — кнопки нет.
+  priceExplanationDetails String? @db.Text
 
   seoTitle       String?
   seoDescription String? @db.Text
@@ -765,12 +816,21 @@ model Order {
   totalPrice Decimal? @db.Decimal(10, 2)
   currency   String   @default("RUB") @db.VarChar(3)
 
+  /// «Только макет» или «С печатью». Пусто, пока клиент не выбрал на последнем шаге.
+  fulfillment OrderFulfillment?
+
   magazineTypeSnapshot  Json?
   magazineStyleSnapshot Json?
 
   pdfUrl         String?
   pdfGeneratedAt DateTime?
   pdfJobId       String?
+  layoutExports  Int       @default(0)
+  layoutIssue    String?   @db.Text
+  layoutIssueNetwork String?
+  layoutIssueProfile String?
+  layoutIssueResolved Boolean @default(false)
+  layoutIssueAt  DateTime?
 
   notes String? @db.Text
 
@@ -799,6 +859,11 @@ model Order {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
+  /// Поставлено фоновой очисткой, когда оформленный заказ старше года: внутренние страницы,
+  /// ответы и файлы удалены. Остаются сама строка и слот COVER (с его фото), чтобы карточка
+  /// в кабинете и админке по-прежнему показывала обложку.
+  archivedAt DateTime?
+
   // Relations
   user          User           @relation(fields: [userId], references: [id])
   magazineType  MagazineType   @relation(fields: [magazineTypeId], references: [id])
@@ -812,14 +877,21 @@ model Order {
 
   @@index([userId, status])
   @@index([status, createdAt])
+  @@index([status, updatedAt])
   @@index([userId, deletedAt])
   @@index([deletedAt])
+  @@index([archivedAt])
   @@map("orders")
 }
 
 enum DeliveryMethod {
   PICKUP_POINT
   COURIER
+}
+
+enum OrderFulfillment {
+  LAYOUT
+  PRINT
 }
 
 /// Validated server-side at checkout (`POST /orders/:id/promo-code`) — no admin CRUD yet, codes
@@ -940,6 +1012,28 @@ model UploadedFile {
   @@map("uploaded_files")
 }
 
+/// Short-lived bridge from a phone to the gallery already open on step 2.
+/// The QR carries only `uploadToken`. `revokeToken` stays on the computer.
+model PhoneUploadSession {
+  id          String    @id @default(cuid())
+  uploadToken String    @unique
+  revokeToken String    @unique
+
+  /// Real order gallery. Set together with userId. Mutually exclusive with guestId.
+  orderId String?
+  /// Guest gallery token. Mutually exclusive with orderId.
+  guestId String?
+  /// Owner of the order, taken from the computer's session. Null for a guest gallery.
+  userId  String?
+
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("phone_upload_sessions")
+}
+
 /// M2M: один файл может использоваться в нескольких полях/разворотах.
 model FieldValueFile {
   id                      String @id @default(cuid())
@@ -1036,6 +1130,13 @@ model PlatformSettings {
   aiDailyFillCapGuest       Int @default(150)
   aiGuestAutoUpdatesPerText Int @default(2)
 
+  /// Сколько незаконченных журналов (черновиков) можно держать одновременно.
+  /// 0 — новый журнал создать нельзя. Оформленный или удалённый черновик место освобождает.
+  /// Гостевые журналы живут в браузере, поэтому их число проверяет страница; заказы пользователя
+  /// со статусом DRAFT считает ещё и сервер при создании.
+  maxJournalDraftsGuest Int @default(2)
+  maxJournalDraftsUser  Int @default(5)
+
   updatedAt DateTime @updatedAt
 
   @@map("platform_settings")
@@ -1055,4 +1156,10 @@ model AiUsageCounter {
   @@unique([subjectKey, day])
   @@index([day])
   @@map("ai_usage_counters")
+}
+
+model PendingStorageDelete {
+  key String @id
+
+  @@map("pending_storage_deletes")
 }

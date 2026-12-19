@@ -7,19 +7,15 @@
           <span class="checkout-page__topbar-title">Оформление заказа</span>
         </div>
 
-        <div class="checkout-page__steps-label" aria-label="Шаг 5 из 5">
-          <span class="checkout-page__steps-current">5</span>
-          <span class="checkout-page__steps-sep">/</span>
-          <span class="checkout-page__steps-total">5</span>
-        </div>
+        <ConstructorTopMeta :order="order" />
       </div>
     </header>
 
     <!-- Mobile-only stepper — same 5 steps as .checkout-page__steps-label above, just a fuller
-         visual (desktop keeps the thin "5/5" text instead). This page is always step 5. Already-
-         completed steps (< 5) are clickable — jump straight back to them; the active step isn't
-         (already here). -->
-    <ol class="checkout-page__stepper" aria-label="Шаг 5 из 5: Оплата">
+         visual (desktop keeps the thin "5/5" text instead). This page is always step 5. Steps
+         2–4 are clickable; step 1 (journal type) stays locked because the draft already exists
+         and the type is the journal's foundation. The active step isn't clickable. -->
+    <ol v-if="!paidLayout" class="checkout-page__stepper" aria-label="Шаг 5 из 5: Оплата">
       <li
         v-for="step in ORDER_STEPS"
         :key="step.step"
@@ -30,7 +26,7 @@
         }"
       >
         <button
-          v-if="step.step < 5"
+          v-if="isStepperStepClickable(step.step)"
           type="button"
           class="checkout-page__stepper-btn"
           :aria-label="`Перейти к шагу «${step.label}»`"
@@ -40,7 +36,10 @@
           <span class="checkout-page__stepper-label">{{ step.label }}</span>
         </button>
         <template v-else>
-          <span class="checkout-page__stepper-node">{{ step.step }}</span>
+          <span class="checkout-page__stepper-node">
+            <v-icon v-if="step.step < 5" size="10">mdi-check</v-icon>
+            <template v-else>{{ step.step }}</template>
+          </span>
           <span class="checkout-page__stepper-label">{{ step.label }}</span>
         </template>
       </li>
@@ -55,10 +54,42 @@
         {{ loadError }}
       </v-alert>
 
+      <LayoutDownload v-else-if="order && paidLayout" :order="order" @update="order = $event" />
+      <section v-else-if="order && order.status !== 'DRAFT'" class="checkout-card">
+        <p>Заказ оформлен. PDF будет доступен после подтверждения оплаты.</p>
+        <router-link :to="{ name: 'account' }">В личный кабинет</router-link>
+      </section>
       <div v-else-if="order" class="checkout-page__container">
         <div class="checkout-page__forms">
-          <!-- Доставка -->
           <section class="checkout-card">
+            <p class="checkout-page__eyebrow text-caption text-secondary">Шаг 5 из 5 — Оплата</p>
+            <h2 class="checkout-card__title">Вариант журнала</h2>
+            <div class="checkout-variant">
+              <button
+                type="button"
+                class="checkout-variant__option"
+                :class="{ 'checkout-variant__option--active': order.fulfillment === 'LAYOUT' }"
+                :disabled="choosingVariant"
+                @click="chooseFulfillment('LAYOUT')"
+              >
+                <span>PDF без печати</span>
+                <strong>{{ formatPrice(quote.layoutTotal) }}</strong>
+              </button>
+              <button
+                type="button"
+                class="checkout-variant__option"
+                :class="{ 'checkout-variant__option--active': order.fulfillment === 'PRINT' }"
+                :disabled="choosingVariant"
+                @click="chooseFulfillment('PRINT')"
+              >
+                <span>С печатью</span>
+                <strong>{{ formatPrice(quote.withPrintTotal) }}</strong>
+              </button>
+            </div>
+          </section>
+
+          <!-- Доставка — только для печатного журнала -->
+          <section v-if="order.fulfillment === 'PRINT'" class="checkout-card">
             <h2 class="checkout-card__title">Доставка</h2>
 
             <div class="checkout-card__method">
@@ -165,7 +196,14 @@
           </section>
 
           <!-- Сроки изготовления -->
-          <section class="checkout-card checkout-card--info">
+          <section v-if="order.fulfillment === 'LAYOUT'" class="checkout-card">
+            <h2 class="checkout-card__title">PDF без печати</h2>
+            <p>После оплаты можно сразу скачать PDF. После первой выгрузки ответы анкеты изменить нельзя.</p>
+            <p class="mt-2">Если заметите ошибку, дизайнер бесплатно исправит её в течение 24 часов после обращения.</p>
+            <v-btn variant="text" color="primary" @click="goToStep(4)">Посмотреть макет</v-btn>
+            <v-checkbox v-model="confirmed" hide-details color="primary" label="Я проверил(а) журнал и подтверждаю, что макет готов" />
+          </section>
+          <section v-else class="checkout-card checkout-card--info">
             <v-icon size="22" color="primary">mdi-clock-outline</v-icon>
             <p>Изготовление журнала занимает {{ productionDaysLabel }} после подтверждения заказа.</p>
           </section>
@@ -212,14 +250,14 @@
           <h3 class="checkout-summary__name">{{ order.magazineType.name }}</h3>
 
           <div class="checkout-summary__row">
-            <span>Журнал ({{ priceBreakdown.includedPages }} стр.)</span>
-            <span>{{ formatPrice(priceBreakdown.basePrice) }}</span>
+            <span>Макет</span>
+            <span>{{ formatPrice(quote.layoutTotal) }}</span>
           </div>
-          <div v-if="priceBreakdown.extraPages > 0" class="checkout-summary__row">
-            <span>Доп. страницы ({{ priceBreakdown.extraPages }} стр.)</span>
-            <span>{{ formatPrice(priceBreakdown.extraPagesPrice) }}</span>
+          <div v-if="order.fulfillment === 'PRINT'" class="checkout-summary__row">
+            <span>Печать</span>
+            <span>{{ formatPrice(quote.printFrom) }}</span>
           </div>
-          <div v-if="deliveryPrice != null" class="checkout-summary__row">
+          <div v-if="order.fulfillment === 'PRINT' && deliveryPrice != null" class="checkout-summary__row">
             <span>Доставка</span>
             <span>{{ formatPrice(deliveryPrice) }}</span>
           </div>
@@ -230,7 +268,7 @@
 
           <div class="checkout-summary__total">
             <span>Итого</span>
-            <span>{{ formatPrice(grandTotal) }}</span>
+            <span>{{ order.fulfillment ? formatPrice(grandTotal) : '—' }}</span>
           </div>
 
           <v-btn
@@ -238,13 +276,16 @@
             size="large"
             block
             class="checkout-summary__submit"
-            :disabled="!order.deliveryMethod"
+            :disabled="!canSubmit || choosingVariant || (order.fulfillment === 'LAYOUT' && !confirmed)"
             :loading="submitting"
             @click="handleFinalSubmit"
           >
-            Оформить заказ
+            {{ order.fulfillment === 'LAYOUT' ? 'Оплатить и получить PDF' : 'Оформить заказ' }}
           </v-btn>
-          <p v-if="!order.deliveryMethod" class="checkout-summary__hint">
+          <p v-if="!order.fulfillment" class="checkout-summary__hint">
+            Выберите макет или печать
+          </p>
+          <p v-else-if="order.fulfillment === 'PRINT' && !order.deliveryMethod" class="checkout-summary__hint">
             Сначала рассчитайте доставку
           </p>
         </aside>
@@ -258,11 +299,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { normalizeCanvasData, type CanvasData } from '@/modules/editor/models/canvas-data.model'
+import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
+import ConstructorTopMeta from '../components/ConstructorTopMeta.vue'
 import { loadScript } from '@/shared/utils/load-script.util'
 import {
   CDEK_WIDGET_SCRIPT_URL,
@@ -272,11 +314,13 @@ import {
   isCdekWidgetConfigured,
 } from '@/shared/config/cdek'
 import { settingsApi } from '@/shared/api/settings.api'
+import { useOrderBuilderStore } from '../stores/order-builder.store'
+import LayoutDownload from '../components/LayoutDownload.vue'
 import { ordersApi } from '../api/orders.api'
-import { materializeCanvasData } from '../utils/merge-placeholder-element.util'
+import { hasMissingCustomerPhotos, presentCustomerPageCanvas } from '../utils/missing-photos.util'
 import { countSpreadSlots } from '../utils/journal-structure.util'
-import { calculateJournalPriceBreakdown } from '../utils/pricing.util'
-import type { DeliveryMethod, OrderDetail } from '../types/order.types'
+import { quoteJournal } from '../utils/pricing.util'
+import type { DeliveryMethod, OrderDetail, OrderFulfillment } from '../types/order.types'
 
 const route = useRoute()
 const router = useRouter()
@@ -292,12 +336,14 @@ const ORDER_STEPS = [
   { step: 5, label: 'Оплата' },
 ]
 
-/** The mobile stepper's own click-to-jump (see .checkout-page__stepper) — only ever called for an
- * already-completed step (< 5 here), never the active one. */
+/** The mobile stepper's own click-to-jump (see .checkout-page__stepper). Step 1 is never
+ * clickable: the draft already exists, and the journal type is that draft's foundation. */
+function isStepperStepClickable(step: number): boolean {
+  return step > 1 && step < 5
+}
+
 function goToStep(step: number): void {
-  if (step === 1) {
-    void router.push({ name: 'create-order' })
-  } else if (step === 2) {
+  if (step === 2) {
     void router.push({ name: 'order-photo-upload', params: { orderId: orderId.value } })
   } else if (step === 3) {
     void router.push({ name: 'order-questionnaire', params: { orderId: orderId.value } })
@@ -307,6 +353,10 @@ function goToStep(step: number): void {
 }
 
 const order = ref<OrderDetail | null>(null)
+const builder = useOrderBuilderStore()
+watch(order, (value) => {
+  if (value && value.id === builder.order?.id && value.paidAt) builder.order = value
+})
 const loading = ref(true)
 const loadError = ref<string | null>(null)
 
@@ -332,6 +382,8 @@ const promoInput = ref('')
 const applyingPromo = ref(false)
 const promoError = ref('')
 
+const confirmed = ref(false)
+const paidLayout = computed(() => !!order.value?.paidAt)
 const submitting = ref(false)
 
 const snackbar = reactive({ show: false, text: '', color: 'success' as string })
@@ -353,40 +405,53 @@ const coverCanvas = computed<CanvasData | null>(() => {
   if (!cover) {
     return null
   }
-  return materializeCanvasData(normalizeCanvasData(cover.pageSnapshot), cover.placeholderValues)
+  return presentCustomerPageCanvas(cover)
 })
 
-/** Base price + extra-4-pages surcharge, broken out so the checkout summary can show the user
- * exactly what they're paying for (the journal's included pages vs. what they added beyond
- * that), rather than a single lump sum. Computed client-side from the magazine type's pricing
- * config + the order's actual spread count, mirroring the backend's
- * `calculateJournalPriceBreakdown` — kept in sync with `order.totalPrice` since the backend
- * recomputes that with the same formula on every spread add. */
-const priceBreakdown = computed(() => {
+const quote = computed(() => {
   if (!order.value) {
-    return { basePrice: 0, includedPages: 0, extraPages: 0, extraPagesPrice: 0, total: 0 }
+    return quoteJournal({ includedSpreads: 0 }, 0)
   }
-
-  const magazineType = order.value.magazineType
-  return calculateJournalPriceBreakdown(
-    {
-      basePrice: magazineType.basePrice != null ? Number(magazineType.basePrice) : null,
-      includedSpreads: magazineType.includedSpreads,
-      pricePerExtraFourPages:
-        magazineType.pricePerExtraFourPages != null ? Number(magazineType.pricePerExtraFourPages) : null,
-    },
-    countSpreadSlots(order.value.journalPages),
-  )
+  return quoteJournal(order.value.magazineType, countSpreadSlots(order.value.journalPages))
 })
 
-const itemPrice = computed(() => priceBreakdown.value.total)
+const choosingVariant = ref(false)
+
+const itemPrice = computed(() =>
+  order.value?.fulfillment === 'LAYOUT' ? quote.value.layoutTotal : quote.value.withPrintTotal,
+)
 const deliveryPrice = computed(() =>
-  order.value?.deliveryPrice != null ? Number(order.value.deliveryPrice) : null,
+  order.value?.fulfillment === 'PRINT' && order.value.deliveryPrice != null
+    ? Number(order.value.deliveryPrice)
+    : null,
 )
 const discountAmount = computed(() =>
   order.value?.discountAmount != null ? Number(order.value.discountAmount) : null,
 )
 const grandTotal = computed(() => itemPrice.value + (deliveryPrice.value ?? 0) - (discountAmount.value ?? 0))
+
+const canSubmit = computed(() => {
+  if (!order.value?.fulfillment) {
+    return false
+  }
+  return order.value.fulfillment === 'LAYOUT' || Boolean(order.value.deliveryMethod)
+})
+
+async function chooseFulfillment(fulfillment: OrderFulfillment): Promise<void> {
+  if (!order.value || choosingVariant.value || order.value.fulfillment === fulfillment) {
+    return
+  }
+  choosingVariant.value = true
+  try {
+    order.value = await ordersApi.setFulfillment(orderId.value, fulfillment)
+  } catch (err: unknown) {
+    snackbar.text = extractErrorMessage(err) ?? 'Не удалось сохранить вариант'
+    snackbar.color = 'error'
+    snackbar.show = true
+  } finally {
+    choosingVariant.value = false
+  }
+}
 
 function fillDeliveryForm(detail: OrderDetail): void {
   deliveryForm.method = detail.deliveryMethod ?? 'PICKUP_POINT'
@@ -402,6 +467,10 @@ async function loadOrder(): Promise<void> {
   loadError.value = null
   try {
     const detail = await ordersApi.getOne(orderId.value)
+    if (detail.status === 'DRAFT' && hasMissingCustomerPhotos(detail.journalPages)) {
+      await router.replace({ name: 'order-review', params: { orderId: orderId.value } })
+      return
+    }
     order.value = detail
     fillDeliveryForm(detail)
   } catch {
@@ -542,6 +611,12 @@ async function handleRemovePromo(): Promise<void> {
 async function handleFinalSubmit(): Promise<void> {
   submitting.value = true
   try {
+    if (order.value?.fulfillment === 'LAYOUT') {
+      if (!confirmed.value) return
+      order.value = await ordersApi.payLayout(orderId.value)
+      window.scrollTo(0, 0)
+      return
+    }
     await ordersApi.submit(orderId.value)
     snackbar.text = 'Заказ отправлен!'
     snackbar.color = 'success'
@@ -604,6 +679,8 @@ function pluralizeDays(n: number): string {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .checkout-page__topbar-inner {
@@ -689,6 +766,9 @@ function pluralizeDays(n: number): string {
     background: $bg-primary;
     border-bottom: 1px solid $border-light;
   }
+
+  @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .checkout-page__stepper-item {
@@ -707,6 +787,9 @@ function pluralizeDays(n: number): string {
     right: calc(-50% + 11px);
     height: 1px;
     background: $border-default;
+
+    @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -759,6 +842,9 @@ function pluralizeDays(n: number): string {
     border-color: $accent;
     color: $accent;
   }
+
+  @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .checkout-page__stepper-label {
@@ -775,6 +861,9 @@ function pluralizeDays(n: number): string {
   .checkout-page__stepper-item--done & {
     color: $text-secondary;
   }
+
+  @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -803,6 +892,11 @@ function pluralizeDays(n: number): string {
   display: grid;
   grid-template-columns: 1fr;
   gap: $spacing-6;
+
+  @include tablet-landscape {
+    grid-template-columns: 1fr 300px;
+    align-items: start;
+  }
 
   @include desktop-up {
     grid-template-columns: 1fr 340px;
@@ -857,6 +951,54 @@ function pluralizeDays(n: number): string {
   // at half-width. Stacked, each keeps a comfortable touch target and its label on one line.
   @include mobile-only {
     flex-direction: column;
+  }
+
+  @media (max-width: 900px) {
+    flex-direction: column;
+  }
+}
+
+.checkout-page__eyebrow {
+  margin: 0 0 $spacing-2;
+}
+
+.checkout-variant {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $spacing-3;
+}
+
+.checkout-variant__option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid $border-default;
+  border-radius: $radius-md;
+  background: $bg-primary;
+  color: $text-primary;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease;
+
+  strong {
+    font-size: $font-size-body-lg;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &:hover:not(:disabled) {
+    border-color: $accent;
+  }
+
+  &--active {
+    border-color: $accent;
+    background: rgba($accent, 0.06);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.7;
   }
 }
 
@@ -1016,5 +1158,39 @@ function pluralizeDays(n: number): string {
   font-size: $font-size-caption;
   color: $text-muted;
   text-align: center;
+}
+
+@include tablet-landscape {
+  .checkout-summary {
+    position: sticky;
+    top: 80px;
+  }
+}
+
+@include tablet-portrait {
+  .checkout-page {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .checkout-summary__submit {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 12;
+    width: 100%;
+    margin: 0;
+    min-height: 48px;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+@include touch-from-tablet {
+  .checkout-variant__option,
+  .checkout-method,
+  .checkout-summary__submit {
+    min-height: 44px;
+  }
 }
 </style>

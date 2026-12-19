@@ -1,5 +1,5 @@
 <template>
-  <v-dialog :model-value="open" max-width="640" @update:model-value="handleModelUpdate">
+  <v-dialog :model-value="open" max-width="640" :z-index="zIndex" @update:model-value="handleModelUpdate">
     <v-card>
       <v-card-title class="photo-gallery-picker__title">
         Выбрать из галереи
@@ -7,6 +7,9 @@
       </v-card-title>
 
       <v-card-text>
+        <p v-if="coverHint" class="photo-gallery-picker__cover-banner" role="note">
+          {{ COVER_GALLERY_BANNER }}
+        </p>
         <div v-if="loading" class="photo-gallery-picker__state">
           <v-progress-circular indeterminate color="primary" />
         </div>
@@ -72,17 +75,31 @@ import PrintResolutionBadge from '@/modules/editor/components/PrintResolutionBad
 import { useUploadResolutionWarning } from '@/modules/editor/composables/use-upload-resolution-warning'
 import { uploadResolutionMessage } from '@/modules/editor/utils/print-resolution.util'
 import { photoGalleryApi, type GalleryPhoto, type PhotoGalleryScope } from '../api/photo-gallery.api'
+import { COVER_GALLERY_BANNER } from '../utils/photo-upload-copy.util'
 import PhotoUploadFormatsHint from './PhotoUploadFormatsHint.vue'
 import PhotoUploadErrorList from './PhotoUploadErrorList.vue'
 
-const props = defineProps<{
-  open: boolean
-  scope: PhotoGalleryScope
-}>()
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    scope: PhotoGalleryScope
+    /** Above BaseModal (z-index 2500) when this picker is opened from inside one. */
+    zIndex?: number
+    /** Cover slot: show the vertical-photo guidance above the grid. */
+    coverHint?: boolean
+  }>(),
+  { zIndex: 2600, coverHint: false },
+)
 
 const emit = defineEmits<{
   close: []
   select: [url: string]
+  /** A file just landed in the gallery. Parents that show their own strip should prepend it.
+   * Choosing a slot is still a separate `select`. */
+  uploaded: [photo: GalleryPhoto]
+  /** True while a computer upload from this dialog is in flight. Step 2 uses it so a phone-upload
+   * poll does not auto-place a photo the visitor is about to choose a slot for. */
+  busy: [active: boolean]
 }>()
 
 const photos = ref<GalleryPhoto[]>([])
@@ -131,14 +148,17 @@ async function handleFilesSelected(event: Event): Promise<void> {
 
   uploading.value = true
   uploadErrors.value = []
+  emit('busy', true)
   try {
     uploadErrors.value = await runPhotoUploads(files, async (file) => {
       const dimensions = await getImageDimensions(file).catch(() => undefined)
       const uploaded = await photoGalleryApi.upload(props.scope, file, dimensions)
       photos.value = [uploaded, ...photos.value]
+      emit('uploaded', uploaded)
     })
   } finally {
     uploading.value = false
+    emit('busy', false)
   }
 }
 </script>
@@ -148,6 +168,16 @@ async function handleFilesSelected(event: Event): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.photo-gallery-picker__cover-banner {
+  margin: 0 0 $spacing-3;
+  padding: $spacing-3;
+  border-radius: $radius-md;
+  background: $bg-muted;
+  color: $text-secondary;
+  font-size: $font-size-caption;
+  line-height: 1.45;
 }
 
 .photo-gallery-picker__state {
@@ -171,6 +201,10 @@ async function handleFilesSelected(event: Event): Promise<void> {
   gap: $spacing-2;
   max-height: 60vh;
   overflow-y: auto;
+
+  @include tablet-portrait {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .photo-gallery-picker__item {

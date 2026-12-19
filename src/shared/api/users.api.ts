@@ -10,6 +10,8 @@ export interface MeResponse {
   role: string
   userNumber: number
   avatarUrl: string | null
+  designerNetwork: string | null
+  designerProfile: string | null
   createdAt: string
 }
 

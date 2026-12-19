@@ -17,6 +17,10 @@ import type { AdminJwtPayload } from '../admin-auth/interfaces/admin-jwt-payload
 // separately, with zero runtime effect.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const sharp: typeof SharpType = require('sharp');
+// libvips keeps a decoded-image cache that stacks on top of Chromium during an export and is
+// enough to push a small instance over its memory limit (the proxy then answers 502).
+sharp.cache(false);
+sharp.concurrency(1);
 
 /** Mirrors `src/modules/editor/constants/page.constants.ts` on the frontend — "logical editor
  * units" there are literally PDF points (72 DPI), so these double as both the print-view's CSS
@@ -49,18 +53,63 @@ export class PdfExportService implements OnModuleDestroy {
   }
 
   /** One headless Chrome instance, reused across exports — launching fresh per request would add
-   * several seconds of pure startup overhead to every single-click admin export. */
-  private getBrowser(): Promise<Browser> {
-    if (!this.browserPromise) {
-      // --no-sandbox/--disable-setuid-sandbox: standard requirement for running Chromium as root
-      // inside most server containers (the usual deployment shape here) — Chrome's sandbox needs
-      // kernel namespace privileges a container typically doesn't grant.
-      this.browserPromise = puppeteer.launch({
-        headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox'],
-      });
+   * several seconds of pure startup overhead to every single-click admin export. A failed or
+   * already-disconnected browser is dropped so the next export can launch again. */
+  private async getBrowser(): Promise<Browser> {
+    if (this.browserPromise) {
+      const existing = await this.browserPromise.catch(() => null);
+      if (existing?.connected) {
+        return existing;
+      }
+      this.browserPromise = null;
     }
+
+    this.browserPromise = this.launchBrowser();
     return this.browserPromise;
+  }
+
+  private launchBrowser(): Promise<Browser> {
+    const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
+    // --no-sandbox/--disable-setuid-sandbox: Chromium as root in a container has no user namespace.
+    // --disable-dev-shm-usage: Docker's /dev/shm is 64MB, and a 300 DPI page crashes Chrome without
+    // this (the export then comes back as 500).
+    return puppeteer
+      .launch({
+        headless: true,
+        ...(executablePath ? { executablePath } : {}),
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+      })
+      .catch((error: unknown) => {
+        this.browserPromise = null;
+        throw error;
+      });
+  }
+
+  /** The print route lives on the public site. FRONTEND_URL often lists localhost first for local
+   * CORS; Puppeteer on the server cannot open that. */
+  private printFrontendUrl(): string {
+    const explicit = this.config.get<string>('pdfExport.frontendUrl')?.replace(/\/$/, '');
+    if (explicit) {
+      return explicit;
+    }
+
+    const urls = this.config.get<string[]>('app.frontendUrls') ?? [];
+    const production = this.config.get<string>('app.nodeEnv') === 'production';
+    if (!production) {
+      const local = urls.find(isLocalOrigin);
+      if (local) return local.replace(/\/$/, '');
+    }
+    const usable = production ? urls.filter((url) => !isLocalOrigin(url)) : urls;
+    const chosen = (usable.find((url) => url.startsWith('https://')) ?? usable[0] ?? '').replace(
+      /\/$/,
+      '',
+    );
+    if (!chosen) {
+      throw new Error(
+        'No public FRONTEND_URL for the print page. Set PDF_EXPORT_FRONTEND_URL to the site origin.',
+      );
+    }
+    return chosen;
   }
 
   /** A real admin JWT (same shape `AdminJwtStrategy` already validates), just short-lived and
@@ -80,6 +129,7 @@ export class PdfExportService implements OnModuleDestroy {
     url: string,
     viewportWidthPt: number,
     viewportHeightPt: number,
+    pages?: OrderForPdfExport["journalPages"],
   ): Promise<Page> {
     const dpi = this.config.get<number>('pdfExport.dpi') ?? 300;
     const timeoutMs = this.config.get<number>('pdfExport.pageTimeoutMs') ?? 30_000;
@@ -87,11 +137,42 @@ export class PdfExportService implements OnModuleDestroy {
 
     const page = await context.newPage();
     await page.setViewport({ width: viewportWidthPt, height: viewportHeightPt, deviceScaleFactor });
-    await page.goto(url, { waitUntil: 'networkidle0', timeout: timeoutMs });
-    // Set by the print-view route (AdminOrderPrintPage.vue) once the stage is fully laid out —
-    // fonts loaded, every photo's <img> resolved, zero zoom/pan drift — rather than guessing a
-    // fixed settle delay that's either too short (half-loaded photos) or wastefully long.
-    await page.waitForFunction('window.__printReady === true', { timeout: timeoutMs });
+    if (pages) {
+      // Provide only this order's pages to the isolated print view, without admin credentials.
+      await page.evaluateOnNewDocument((data, origin) => {
+        if (location.origin === origin && window === window.top) {
+          Object.assign(window, { __layoutPages: data });
+        }
+      }, pages, new URL(url).origin);
+    }
+    const exportToken = exportTokenFromUrl(url);
+    if (exportToken) {
+      // Before the app boots, so the first admin request already has the export token.
+      await page.evaluateOnNewDocument((token: string) => {
+        localStorage.setItem('adminAccessToken', token);
+      }, exportToken);
+    }
+    // domcontentloaded, not networkidle0: the print page keeps requesting fonts and photos, so
+    // "no connections" often never happens and the export dies at 30s. Readiness is __printReady.
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    try {
+      await page.waitForFunction(
+        'window.__printReady === true || typeof window.__printError === "string"',
+        { timeout: timeoutMs },
+      );
+    } catch (error) {
+      const pageText = await page
+        .evaluate(() => document.body?.innerText?.replace(/\s+/g, ' ').trim().slice(0, 300) ?? '')
+        .catch(() => '');
+      const reason = error instanceof Error ? error.message : 'print page was not ready';
+      throw new Error(pageText ? `${reason} Page said: ${pageText}` : reason);
+    }
+    const printError = await page.evaluate(
+      'typeof window.__printError === "string" ? window.__printError : ""',
+    );
+    if (typeof printError === 'string' && printError) {
+      throw new Error(printError);
+    }
     return page;
   }
 
@@ -135,9 +216,9 @@ export class PdfExportService implements OnModuleDestroy {
    * separate A4 pages in the PDF, one per physical leaf (cropped via Puppeteer's own `clip`, not a
    * second navigation), matching how the book is actually printed/bound rather than the editor's
    * own side-by-side convenience view. Every PDF page therefore ends up the same A4 size. */
-  async buildPdf(order: OrderForPdfExport, admin: AdminJwtPayload): Promise<Buffer> {
-    const frontendUrl = this.config.get<string>('app.frontendUrl');
-    const token = this.mintExportToken(admin);
+  async buildPdf(order: OrderForPdfExport, admin?: AdminJwtPayload): Promise<Buffer> {
+    const frontendUrl = this.printFrontendUrl();
+    const token = admin ? this.mintExportToken(admin) : "";
     const browser = await this.getBrowser();
 
     // A dedicated browser context (its own cookie/localStorage jar) per export, not just a new tab
@@ -151,31 +232,41 @@ export class PdfExportService implements OnModuleDestroy {
       const pdfDoc = await PDFDocument.create();
 
       for (const journalPage of order.journalPages) {
-        const isSpread = journalPage.slotType === 'SPREAD';
+        const isSpread = journalPage.slotType === 'SPREAD' || journalPage.slotType === 'TOC';
         const viewportWidth = isSpread ? A4_SPREAD_PAGE_WIDTH : A4_PAGE_WIDTH;
-        const printUrl = `${frontendUrl}/admin/orders/${order.id}/print/${journalPage.id}?token=${encodeURIComponent(token)}`;
+        const printUrl = `${frontendUrl}/admin/orders/${order.id}/print/${journalPage.id}${token ? "?token=" + encodeURIComponent(token) : ""}`;
 
         this.logger.log(`Rendering journal page ${journalPage.id} (${journalPage.slotType}) for order ${order.id}`);
-        const page = await this.loadPrintPage(context, printUrl, viewportWidth, A4_PAGE_HEIGHT);
+        const page = await this.loadPrintPage(context, printUrl, viewportWidth, A4_PAGE_HEIGHT, admin ? undefined : order.journalPages);
 
+        // Chromium's bitmap and sharp's CMYK decode must not be live at the same time.
+        const shots: Buffer[] = [];
         try {
           if (isSpread) {
-            const left = await page.screenshot({
-              type: 'png',
-              clip: { x: 0, y: 0, width: A4_PAGE_WIDTH, height: A4_PAGE_HEIGHT },
-            });
-            const right = await page.screenshot({
-              type: 'png',
-              clip: { x: A4_PAGE_WIDTH, y: 0, width: A4_PAGE_WIDTH, height: A4_PAGE_HEIGHT },
-            });
-            await this.addImagePage(pdfDoc, Buffer.from(left), A4_PAGE_WIDTH, A4_PAGE_HEIGHT);
-            await this.addImagePage(pdfDoc, Buffer.from(right), A4_PAGE_WIDTH, A4_PAGE_HEIGHT);
+            shots.push(
+              Buffer.from(
+                await page.screenshot({
+                  type: 'png',
+                  clip: { x: 0, y: 0, width: A4_PAGE_WIDTH, height: A4_PAGE_HEIGHT },
+                }),
+              ),
+            );
+            shots.push(
+              Buffer.from(
+                await page.screenshot({
+                  type: 'png',
+                  clip: { x: A4_PAGE_WIDTH, y: 0, width: A4_PAGE_WIDTH, height: A4_PAGE_HEIGHT },
+                }),
+              ),
+            );
           } else {
-            const screenshot = await page.screenshot({ type: 'png' });
-            await this.addImagePage(pdfDoc, Buffer.from(screenshot), A4_PAGE_WIDTH, A4_PAGE_HEIGHT);
+            shots.push(Buffer.from(await page.screenshot({ type: 'png' })));
           }
         } finally {
           await page.close();
+        }
+        for (const shot of shots) {
+          await this.addImagePage(pdfDoc, shot, A4_PAGE_WIDTH, A4_PAGE_HEIGHT);
         }
       }
 
@@ -185,6 +276,18 @@ export class PdfExportService implements OnModuleDestroy {
       await context.close();
     }
   }
+}
+
+function exportTokenFromUrl(url: string): string | null {
+  try {
+    return new URL(url).searchParams.get('token');
+  } catch {
+    return null;
+  }
+}
+
+function isLocalOrigin(url: string): boolean {
+  return /:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(url);
 }
 
 async function fileExists(filePath: string): Promise<boolean> {
