@@ -136,6 +136,49 @@ $ease-out-editorial: cubic-bezier(0.25, 0.1, 0.25, 1);
   }
 }
 
+// Short landscape tablets: the shared tablet stepper and 64px bar eat the height.
+// Match the compact phone bar, which is what portrait already feels like.
+@mixin tablet-landscape-topbar {
+  @include tablet-landscape {
+    height: 44px;
+  }
+}
+
+@mixin tablet-landscape-stepper {
+  @include tablet-landscape {
+    padding: $spacing-2 $spacing-4 6px;
+  }
+}
+
+@mixin tablet-landscape-stepper-node {
+  @include tablet-landscape {
+    width: 18px;
+    height: 18px;
+    font-size: 9px;
+  }
+}
+
+@mixin tablet-landscape-stepper-label {
+  @include tablet-landscape {
+    font-size: 9px;
+  }
+}
+
+@mixin tablet-landscape-stepper-line {
+  @include tablet-landscape {
+    top: 9px;
+    left: calc(50% + 11px);
+    right: calc(-50% + 11px);
+  }
+}
+
+@mixin tablet-landscape-actions {
+  @include tablet-landscape {
+    padding-top: $spacing-2;
+    padding-bottom: calc(#{$spacing-2} + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 // Legacy alias
 @mixin respond-to($breakpoint) {
   @if $breakpoint == sm {

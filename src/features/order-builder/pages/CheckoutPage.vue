@@ -653,6 +653,8 @@ function pluralizeDays(n: number): string {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .checkout-page__topbar-inner {
@@ -740,6 +742,7 @@ function pluralizeDays(n: number): string {
   }
 
   @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .checkout-page__stepper-item {
@@ -760,6 +763,7 @@ function pluralizeDays(n: number): string {
     background: $border-default;
 
     @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 
   &--done:not(:last-child)::after {
@@ -814,6 +818,7 @@ function pluralizeDays(n: number): string {
   }
 
   @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .checkout-page__stepper-label {
@@ -832,6 +837,7 @@ function pluralizeDays(n: number): string {
   }
 
   @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────

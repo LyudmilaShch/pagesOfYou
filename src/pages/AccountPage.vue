@@ -79,6 +79,7 @@
               <h2 class="account-section__title">Мои журналы</h2>
               <span v-if="drafts.length" class="account-section__count">{{ drafts.length }}</span>
             </div>
+            <p v-if="drafts.length" class="account-section__note">{{ DRAFT_RETENTION_NOTE }}</p>
 
             <div v-if="drafts.length" class="account-page__grid">
               <article v-for="order in drafts" :key="order.id" class="journal-card">
@@ -93,6 +94,9 @@
                 <div class="journal-card__body">
                   <h3 class="journal-card__name">{{ order.magazineType.name }}</h3>
                   <p class="journal-card__meta">Изменено {{ formatDate(order.updatedAt) }}</p>
+                  <p v-if="order.availableUntil" class="journal-card__until">
+                    Черновик хранится до {{ formatDay(order.availableUntil) }}
+                  </p>
                   <div class="journal-card__actions">
                     <v-btn
                       color="primary"
@@ -131,6 +135,9 @@
               <h2 class="account-section__title">Мои заказы</h2>
               <span v-if="placedOrders.length" class="account-section__count">{{ placedOrders.length }}</span>
             </div>
+            <p v-if="placedOrders.some(order => !order.archivedAt)" class="account-section__note">
+              {{ PLACED_RETENTION_NOTE }}
+            </p>
 
             <div v-if="placedOrders.length" class="account-page__grid">
               <article v-for="order in placedOrders" :key="order.id" class="order-card">
@@ -145,12 +152,29 @@
                 <div class="order-card__body">
                   <div class="order-card__top-row">
                     <h3 class="order-card__name">{{ order.magazineType.name }}</h3>
-                    <v-chip size="small" variant="tonal" :color="ORDER_STATUS_COLORS[order.status]" label>
+                    <v-chip
+                      v-if="order.archivedAt"
+                      size="small"
+                      variant="tonal"
+                      color="default"
+                      label
+                    >
+                      В архиве
+                    </v-chip>
+                    <v-chip v-else size="small" variant="tonal" :color="ORDER_STATUS_COLORS[order.status]" label>
                       {{ ORDER_STATUS_LABELS[order.status] }}
                     </v-chip>
                   </div>
                   <p class="order-card__meta">
                     Оформлен {{ formatDate(order.submittedAt ?? order.createdAt) }}
+                  </p>
+                  <p v-if="order.fulfillment" class="order-card__meta">
+                    {{ ORDER_FULFILLMENT_LABELS[order.fulfillment] }}
+                  </p>
+                  <p v-if="statusHint(order)" class="order-card__hint">{{ statusHint(order) }}</p>
+                  <p v-if="order.archivedAt" class="order-card__archived">{{ ARCHIVED_ORDER_NOTE }}</p>
+                  <p v-else-if="order.availableUntil" class="order-card__until">
+                    Файлы хранятся до {{ formatDay(order.availableUntil) }}
                   </p>
                   <p class="order-card__price">{{ formatPrice(order.totalPrice) }}</p>
                 </div>
@@ -227,7 +251,17 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.store'
 import { ordersApi, filesApi } from '@/features/order-builder/api/orders.api'
 import type { OrderSummary } from '@/features/order-builder/types/order.types'
-import { ORDER_STATUS_COLORS, ORDER_STATUS_LABELS } from '@/features/order-builder/constants/order-status.constants'
+import {
+  ORDER_FULFILLMENT_LABELS,
+  ORDER_STATUS_COLORS,
+  ORDER_STATUS_LABELS,
+  orderStatusHint,
+} from '@/features/order-builder/constants/order-status.constants'
+import {
+  ARCHIVED_ORDER_NOTE,
+  DRAFT_RETENTION_NOTE,
+  PLACED_RETENTION_NOTE,
+} from '@/features/order-builder/constants/retention-copy'
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import { isPhotoElement } from '@/modules/editor/models'
 import { flattenTree } from '@/modules/editor/utils/element-tree.util'
@@ -259,8 +293,12 @@ const displayName = computed(
   () => authStore.user?.name || `Пользователь #${authStore.user?.userNumber ?? ''}`,
 )
 
-const drafts = computed(() => orders.value.filter((order) => order.status === 'DRAFT'))
-const placedOrders = computed(() => orders.value.filter((order) => order.status !== 'DRAFT'))
+const drafts = computed(() => orders.value.filter((order) => order.status === 'DRAFT' && !order.archivedAt))
+const placedOrders = computed(() => orders.value.filter((order) => order.status !== 'DRAFT' || order.archivedAt))
+
+function statusHint(order: OrderSummary): string | null {
+  return orderStatusHint(order.status, order.fulfillment)
+}
 
 function hasFilledPhoto(canvas: CanvasData): boolean {
   return flattenTree(canvas.elements).some((element) => isPhotoElement(element) && !!element.defaultImageUrl)
@@ -407,6 +445,14 @@ function formatDate(iso: string): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+  })
+}
+
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
   })
 }
 
@@ -686,6 +732,13 @@ onMounted(loadOrders)
   color: $text-muted;
 }
 
+.account-section__note {
+  margin: -#{$spacing-2} 0 0;
+  font-size: $font-size-body-sm;
+  line-height: 1.45;
+  color: $text-secondary;
+}
+
 // ── Grid ──────────────────────────────────────────────────────────────────────
 .account-page__grid {
   display: grid;
@@ -803,10 +856,19 @@ onMounted(loadOrders)
 }
 
 .journal-card__meta,
-.order-card__meta {
+.order-card__meta,
+.journal-card__until,
+.order-card__until {
   font-size: $font-size-caption;
   color: $text-muted;
   margin: 0;
+}
+
+.order-card__archived {
+  margin: 0;
+  font-size: $font-size-caption;
+  line-height: 1.4;
+  color: $text-secondary;
 }
 
 .journal-card__actions {
@@ -842,6 +904,12 @@ onMounted(loadOrders)
   align-items: flex-start;
   justify-content: space-between;
   gap: $spacing-2;
+}
+
+.order-card__hint {
+  font-size: $font-size-caption;
+  color: $text-secondary;
+  margin: 0;
 }
 
 .order-card__price {

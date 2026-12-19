@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  GoneException,
   Injectable,
   Logger,
   NotFoundException,
@@ -23,6 +24,7 @@ import { MIN_JOURNAL_SPREADS } from '../../shared/constants/journal.constants';
 import { normalizeCanvasData } from '../../shared/types/canvas-data.types';
 import type { CanvasAiTextPlaceholder, CanvasLeafElement, CanvasTextPlaceholder } from '../../shared/types/canvas-data.types';
 import { findAiTextGroupOf, flattenTree, groupAiTextLeaves } from '../../shared/utils/element-tree.util';
+import { readPhotoPlaceholderUrl, samePhotoUrl, stripPhotoUrlFromElements } from '../../shared/utils/strip-photo-url.util';
 import {
   compactListEntries,
   findListSettings,
@@ -36,6 +38,8 @@ import {
   collectJournalTexts,
 } from '../../shared/utils/ai-prompt-context.util';
 import { AiTextGenerationService } from '../ai-text-generation/ai-text-generation.service';
+import { StorageCleanupService } from '../storage-cleanup/storage-cleanup.service';
+import { availableUntil } from '../storage-cleanup/retention.rules';
 import { AiUsageService, type AiUsageKind } from '../ai-text-generation/ai-usage.service';
 import {
   DEFAULT_MAX_JOURNAL_DRAFTS_USER,
@@ -61,7 +65,7 @@ import type { CalculateDeliveryDto } from './dto/calculate-delivery.dto';
 import type { CreateDraftOrderDto, CreateOrderJournalPageDto } from './dto/create-draft-order.dto';
 import type { RemoveJournalSpreadsDto } from './dto/remove-journal-spreads.dto';
 import type { ReorderJournalSpreadsDto } from './dto/reorder-journal-spreads.dto';
-import type { SaveJournalPageCanvasDto } from './dto/save-journal-page-canvas.dto';
+import type { StripJournalPhotoDto } from './dto/strip-journal-photo.dto';
 import type { SetJournalPageTemplateDto } from './dto/set-journal-page-template.dto';
 import type { UpsertPlaceholdersDto } from './dto/upsert-placeholders.dto';
 import type {
@@ -158,6 +162,7 @@ export class OrdersService {
     private readonly config: ConfigService,
     private readonly aiTextGeneration: AiTextGenerationService,
     private readonly aiUsage: AiUsageService,
+    private readonly storageCleanup: StorageCleanupService,
   ) {}
 
   async createDraft(userId: string, dto: CreateDraftOrderDto) {
@@ -330,13 +335,28 @@ export class OrdersService {
             take: 2,
             select: { id: true, slotType: true, pageSnapshot: true, placeholderValues: true },
           },
+          payments: { select: { id: true }, take: 1 },
         },
       }),
       this.prisma.order.count({ where: { userId, deletedAt: null } }),
     ]);
 
     return {
-      items: items.map((item) => this.withResolvedAssets(item)),
+      items: items.map((item) => {
+        const { payments, ...rest } = item;
+        return {
+          ...this.withResolvedAssets(rest),
+          availableUntil: availableUntil({
+            status: rest.status,
+            deletedAt: rest.deletedAt,
+            archivedAt: rest.archivedAt,
+            submittedAt: rest.submittedAt,
+            createdAt: rest.createdAt,
+            updatedAt: rest.updatedAt,
+            paymentCount: payments.length,
+          })?.toISOString() ?? null,
+        };
+      }),
       total,
       page,
       limit,
@@ -1225,8 +1245,8 @@ export class OrdersService {
     return this.aiTextGeneration.buildPartRewriteContext(
       promptContext,
       parts.map((part) => ({
-        // Pages saved through the advanced editor keep their text in the snapshot itself (their
-        // PlaceholderValues are cleared — see saveJournalPageCanvas).
+        // A full-document save (the admin editor, and journals edited before the customer editor
+        // was removed) keeps the text in the snapshot itself and clears PlaceholderValues.
         text: textByElementId.get(part.id) || part.previewPlaceholderText?.trim() || '',
         hint: part.partHint ?? '',
         isTarget: part.id === target.id,
@@ -1316,40 +1336,64 @@ export class OrdersService {
   }
 
   /**
-   * Full-document save used by the advanced (per-element) journal page editor — unlike
-   * `upsertPlaceholders`, this is not restricted to fillable elements/value types. Once a page has
-   * gone through this path its `pageSnapshot` is the sole source of truth, so any prior
-   * `PlaceholderValue` diffs are cleared to avoid the simple mode re-applying stale overrides.
+   * Drops one gallery photo from the journal. The client sends only the URL: matching
+   * `defaultImageUrl` values are cleared inside each page snapshot (including soft-deleted
+   * spreads, so restoring one cannot bring the photo back), and PHOTO placeholder rows that
+   * point at the same file are deleted. No replacement document is accepted.
    */
-  async saveJournalPageCanvas(
-    orderId: string,
-    journalPageId: string,
-    userId: string,
-    dto: SaveJournalPageCanvasDto,
-  ) {
+  async stripJournalPhoto(orderId: string, userId: string, dto: StripJournalPhotoDto) {
     const order = await this.getOwnedOrderOrThrow(orderId, userId);
 
     if (order.status !== OrderStatus.DRAFT) {
       throw new BadRequestException('Only draft orders can be edited.');
     }
 
-    const journalPage = await this.prisma.journalPage.findFirst({
-      where: { id: journalPageId, orderId },
-    });
-
-    if (!journalPage) {
-      throw new NotFoundException('Journal page not found in this order.');
+    const url = dto.url.trim();
+    if (!url) {
+      throw new BadRequestException('Photo url is required.');
     }
 
-    const normalized = normalizeCanvasData(dto.canvasData);
+    const pages = await this.prisma.journalPage.findMany({
+      where: { orderId },
+      include: { placeholderValues: true },
+    });
 
-    await this.prisma.$transaction([
-      this.prisma.placeholderValue.deleteMany({ where: { journalPageId } }),
-      this.prisma.journalPage.update({
-        where: { id: journalPageId },
-        data: { pageSnapshot: normalized as unknown as Prisma.InputJsonValue },
-      }),
-    ]);
+    const writes: Prisma.PrismaPromise<unknown>[] = [];
+
+    for (const page of pages) {
+      const canvas = normalizeCanvasData(page.pageSnapshot);
+      const stripped = stripPhotoUrlFromElements(canvas.elements, url);
+      if (stripped.changed) {
+        writes.push(
+          this.prisma.journalPage.update({
+            where: { id: page.id },
+            data: {
+              pageSnapshot: { ...canvas, elements: stripped.elements } as unknown as Prisma.InputJsonValue,
+            },
+          }),
+        );
+      }
+
+      const placeholderIds = page.placeholderValues
+        .filter((value) => value.valueType === PlaceholderValueType.PHOTO)
+        .filter((value) => {
+          const photoUrl = readPhotoPlaceholderUrl(value.jsonValue);
+          return Boolean(photoUrl && samePhotoUrl(photoUrl, url));
+        })
+        .map((value) => value.id);
+
+      if (placeholderIds.length > 0) {
+        writes.push(
+          this.prisma.placeholderValue.deleteMany({
+            where: { id: { in: placeholderIds } },
+          }),
+        );
+      }
+    }
+
+    if (writes.length > 0) {
+      await this.prisma.$transaction(writes);
+    }
 
     return this.findOne(orderId, userId);
   }
@@ -1404,6 +1448,7 @@ export class OrdersService {
     });
 
     this.logger.log(`Order submitted: ${orderId}`);
+    await this.storageCleanup.cleanupPlacedOrder(orderId);
     return this.withResolvedAssets(submitted);
   }
 
@@ -2058,6 +2103,12 @@ export class OrdersService {
 
     if (!order) {
       throw new NotFoundException('Order not found.');
+    }
+
+    if (order.archivedAt) {
+      throw new GoneException(
+        'Срок хранения истёк. Журнал недоступен — в истории осталась только обложка.',
+      );
     }
 
     return order as OrderWithDetails;

@@ -6,8 +6,6 @@ import { MagazineStylesController } from './controllers/magazine-styles.controll
 import { SpreadTemplatesController } from './controllers/spread-templates.controller';
 import { SpreadDesignsController } from './controllers/spread-designs.controller';
 import { FontsController } from './controllers/fonts.controller';
-import { CatalogPhotoFramesController } from './controllers/photo-frames.controller';
-import { CatalogCustomPhotoMasksController } from './controllers/custom-photo-masks.controller';
 import { CatalogQuestionsController } from './controllers/questions.controller';
 import { MagazineTypesService } from './services/magazine-types.service';
 import { CatalogMagazineDefaultSpreadsService } from './services/magazine-default-spreads.service';
@@ -16,8 +14,6 @@ import { MagazineStylesService } from './services/magazine-styles.service';
 import { SpreadTemplatesService } from './services/spread-templates.service';
 import { SpreadDesignsService } from './services/spread-designs.service';
 import { FontsService } from './services/fonts.service';
-import { CatalogPhotoFramesService } from './services/photo-frames.service';
-import { CatalogCustomPhotoMasksService } from './services/custom-photo-masks.service';
 import { CatalogQuestionsService } from './services/questions.service';
 
 @Module({
@@ -29,8 +25,6 @@ import { CatalogQuestionsService } from './services/questions.service';
     SpreadTemplatesController,
     SpreadDesignsController,
     FontsController,
-    CatalogPhotoFramesController,
-    CatalogCustomPhotoMasksController,
     CatalogQuestionsController,
   ],
   providers: [
@@ -41,8 +35,6 @@ import { CatalogQuestionsService } from './services/questions.service';
     SpreadTemplatesService,
     SpreadDesignsService,
     FontsService,
-    CatalogPhotoFramesService,
-    CatalogCustomPhotoMasksService,
     CatalogQuestionsService,
   ],
   exports: [MagazineTypesService, MagazineStylesService, SpreadDesignsService],

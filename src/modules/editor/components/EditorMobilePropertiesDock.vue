@@ -1142,9 +1142,9 @@ const styleElement = computed(() => {
   return element
 })
 
-// Same gate as EditorPropertiesPanel.vue's own hasEditorQuestions — true in admin (template-build)
-// context, where a question list (however empty) or an "add question" callback is provided; false
-// in the customer-facing order editor, which has no such affordance.
+// Same gate as EditorPropertiesPanel.vue's hasEditorQuestions — true in the template editor,
+// where a question list (however empty) or an "add question" callback is provided; false in the
+// order editor, which has no such affordance.
 const hasEditorQuestions = computed(() => editorQuestions.value.length > 0 || createEditorQuestion.value !== null)
 
 const aiTextLengthSummary = computed(() => {

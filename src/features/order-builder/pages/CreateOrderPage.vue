@@ -665,6 +665,8 @@ async function handleNext(): Promise<void> {
   @include mobile-only {
     height: 44px;
   }
+
+  @include tablet-landscape-topbar;
 }
 
 .create-order__topbar-inner {
@@ -732,6 +734,7 @@ async function handleNext(): Promise<void> {
   }
 
   @include tablet-stepper;
+  @include tablet-landscape-stepper;
 }
 
 .create-order__stepper-item {
@@ -752,6 +755,7 @@ async function handleNext(): Promise<void> {
     background: $border-default;
 
     @include tablet-stepper-line;
+    @include tablet-landscape-stepper-line;
   }
 }
 
@@ -800,6 +804,7 @@ async function handleNext(): Promise<void> {
   }
 
   @include tablet-stepper-node;
+  @include tablet-landscape-stepper-node;
 }
 
 .create-order__stepper-label {
@@ -814,6 +819,7 @@ async function handleNext(): Promise<void> {
   }
 
   @include tablet-stepper-label;
+  @include tablet-landscape-stepper-label;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -910,8 +916,11 @@ async function handleNext(): Promise<void> {
   gap: $spacing-3;
 
   @include tablet-up {
-    grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
     gap: 20px;
+  }
+
+  @include tablet-landscape {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   @media (min-width: 1080px) {
@@ -957,6 +966,8 @@ async function handleNext(): Promise<void> {
     z-index: 10;
     padding-bottom: calc(#{$spacing-4} + env(safe-area-inset-bottom, 0px));
   }
+
+  @include tablet-landscape-actions;
 }
 
 .create-order__actions-inner {
@@ -993,6 +1004,14 @@ async function handleNext(): Promise<void> {
   .create-order__btn-back,
   .create-order__btn-next {
     min-height: 44px;
+  }
+}
+
+@include tablet-landscape {
+  .create-order__btn-back,
+  .create-order__btn-next {
+    height: 44px !important;
+    min-height: 44px !important;
   }
 }
 </style>

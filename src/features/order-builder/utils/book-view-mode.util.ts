@@ -1,8 +1,9 @@
 export type BookViewChoice = 'page' | 'spread' | null
 
-/** Phones and tablet portrait open on one page. Tablet landscape opens on the full spread. */
+/** Phones open on one page. Tablets open on the full spread in both orientations. */
 export function defaultBookPageMode(isMobile: boolean, isTabletPortrait: boolean): boolean {
-  return isMobile || isTabletPortrait
+  // Portrait no longer forces page mode; the flag stays in the signature for callers.
+  return isMobile || (isTabletPortrait && false)
 }
 
 /** An explicit choice wins. Otherwise the orientation default applies. */
