@@ -43,6 +43,13 @@
               <v-text-field v-model="form.name" label="Название *" variant="outlined" />
               <v-text-field v-model="form.slug" label="Slug *" variant="outlined" />
               <v-textarea v-model="form.description" label="Описание" variant="outlined" rows="3" />
+              <v-text-field
+                v-model="form.tagsText"
+                label="Теги"
+                variant="outlined"
+                hint="Перечислите темы через запятую. Они появятся в окне с описанием журнала."
+                persistent-hint
+              />
               <v-text-field v-model.number="form.sortOrder" label="Порядок" type="number" variant="outlined" />
               <v-switch v-model="form.isActive" label="Активен" color="primary" hide-details />
               <v-btn color="primary" :loading="saving" @click="saveGeneral">Сохранить</v-btn>
@@ -55,47 +62,97 @@
             <v-card-text class="mt-edit-page__form">
               <v-text-field
                 v-model.number="form.layoutPrice"
-                label="Макет (PDF) за базовый журнал, ₽"
+                label="Электронный журнал (PDF), ₽"
                 type="number"
                 min="0"
                 variant="outlined"
               />
               <v-text-field
                 v-model.number="form.printPrice"
-                label="Печать за базовый журнал, ₽"
+                label="Доплата за печать журнала, ₽"
                 type="number"
                 min="0"
                 variant="outlined"
               />
               <v-text-field
                 v-model.number="form.layoutPricePerExtraSpread"
-                label="Доп. разворот без печати, ₽"
+                label="Дополнительный разворот в PDF, ₽"
                 type="number"
                 min="0"
-                hint="Доплата в варианте «Только макет». Первая цена на кнопке добавления разворота"
+                hint="Эта сумма входит в стоимость дополнительного разворота в обоих вариантах."
                 persistent-hint
                 variant="outlined"
               />
               <v-text-field
                 v-model.number="form.printPricePerExtraSpread"
-                label="Доп. разворот к печати, ₽"
+                label="Печать дополнительного разворота, ₽"
                 type="number"
                 min="0"
-                hint="Сразу прибавляется к «печать от» в шапке. На кнопке складывается с ценой без печати: «+50 ₽ или +350 ₽ с печатью». 0 — вариант с печатью не показываем"
+                hint="Для печатного журнала эта сумма прибавляется к цене дополнительного разворота в PDF."
                 persistent-hint
                 variant="outlined"
               />
-              <v-text-field v-model.number="form.oldPrice" label="Старая цена, ₽" type="number" variant="outlined" />
+              <v-text-field
+                v-model.number="form.oldPrice"
+                label="Прежняя цена PDF, ₽"
+                type="number"
+                variant="outlined"
+                hint="Прежняя цена будет зачёркнута, если она выше текущей."
+                persistent-hint
+              />
+              <v-text-field
+                v-model.number="form.oldPrintPrice"
+                label="Прежняя цена с печатью, ₽"
+                type="number"
+                variant="outlined"
+                hint="Укажите прежнюю общую стоимость макета и печати"
+                persistent-hint
+              />
               <v-text-field
                 v-model.number="form.includedSpreads"
-                label="Разворотов включено в базовую цену"
+                label="Число разворотов в базовой цене"
                 type="number"
                 min="2"
                 step="2"
-                :hint="form.includedSpreads ? `= ${form.includedSpreads * 2} страниц (включая обложку)` : 'Печать требует кратности 4 страницам'"
+                :hint="form.includedSpreads ? `= ${form.includedSpreads * 2} страниц (включая обложку)` : 'Число страниц должно делиться на 4'"
                 persistent-hint
                 :rules="[evenNum]"
                 variant="outlined"
+              />
+              <p class="mt-edit-page__section">Срок, формат и материал</p>
+              <v-text-field v-model="form.printLeadTime" label="Срок изготовления печатного журнала" variant="outlined" placeholder="3–4 дня" />
+              <v-text-field v-model="form.layoutLeadTime" label="Срок подготовки PDF" variant="outlined" placeholder="1–2 дня" />
+              <v-text-field v-model="form.printFormat" label="Формат печатного журнала" variant="outlined" placeholder="А4, 210 × 297 мм" />
+              <v-text-field v-model="form.layoutFormat" label="Формат электронного журнала" variant="outlined" placeholder="PDF" />
+              <v-text-field v-model="form.printMaterial" label="Бумага и отделка" variant="outlined" placeholder="Мелованная бумага" />
+              <v-text-field v-model="form.layoutMaterial" label="Материал электронного журнала (если применимо)" variant="outlined" />
+              <p class="mt-edit-page__section">Описание и доставка</p>
+              <v-text-field
+                v-model="form.printVariantDescription"
+                label="Описание печатного журнала"
+                variant="outlined"
+                placeholder="Полноцветная печать и доставка по всей России"
+              />
+              <v-text-field
+                v-model="form.layoutVariantDescription"
+                label="Описание электронной версии"
+                variant="outlined"
+                placeholder="Электронный журнал в формате PDF"
+              />
+              <v-text-field
+                v-model.number="form.deliveryPriceFrom"
+                label="Минимальная стоимость доставки, ₽"
+                type="number"
+                min="0"
+                variant="outlined"
+                hint="Показывается в разделе «Подробнее». На расчёт доставки при оформлении заказа не влияет."
+                persistent-hint
+              />
+              <v-text-field
+                v-model="form.layoutDeliveryNote"
+                label="Как покупатель получит PDF"
+                variant="outlined"
+                placeholder="Ссылка на скачивание"
               />
               <v-btn color="primary" :loading="saving" @click="savePrice">Сохранить</v-btn>
             </v-card-text>
@@ -129,11 +186,11 @@
                 :items="badgeOptions"
                 item-title="title"
                 item-value="value"
-                label="Тип бейджа"
+                label="Метка на обложке"
                 variant="outlined"
                 clearable
               />
-              <v-text-field v-model="form.badgeText" label="Текст бейджа" variant="outlined" />
+              <v-text-field v-model="form.badgeText" label="Свой текст метки" variant="outlined" />
               <v-btn color="primary" :loading="saving" @click="saveDiscounts">Сохранить</v-btn>
             </v-card-text>
           </v-card>
@@ -189,7 +246,7 @@ const tabItems = [
   { value: 'price', label: 'Цена' },
   { value: 'seo', label: 'SEO' },
   { value: 'image', label: 'Изображение' },
-  { value: 'discounts', label: 'Скидки' },
+  { value: 'discounts', label: 'Метка на обложке' },
   { value: 'pages', label: 'Страницы журнала' },
   { value: 'questions', label: 'Вопросы' },
   { value: 'ai-texts', label: 'AI-тексты' },
@@ -204,13 +261,13 @@ function updateIsMobileViewport(): void {
   isMobileViewport.value = mobileMediaQuery?.matches ?? false
 }
 
-const evenNum = (v: number) => v % 2 === 0 || 'Должно быть чётным (печать кратна 4 страницам)'
+const evenNum = (v: number) => v % 2 === 0 || 'Для печати укажите чётное число разворотов'
 
 const badgeOptions = [
-  { value: 'TOP' as BadgeType, title: 'Топ продаж' },
+  { value: 'TOP' as BadgeType, title: 'Хит продаж' },
   { value: 'NEW' as BadgeType, title: 'Новинка' },
-  { value: 'SALE' as BadgeType, title: 'Скидка' },
-  { value: 'POPULAR' as BadgeType, title: 'Популярный' },
+  { value: 'SALE' as BadgeType, title: 'Акция' },
+  { value: 'POPULAR' as BadgeType, title: 'Часто выбирают' },
   { value: 'LIMITED' as BadgeType, title: 'Ограниченная серия' },
 ]
 
@@ -218,9 +275,11 @@ const form = reactive({
   name: '',
   slug: '',
   description: '',
+  tagsText: '',
   coverImage: null as string | null,
   basePrice: null as number | null,
   oldPrice: null as number | null,
+  oldPrintPrice: null as number | null,
   includedSpreads: 8 as number | null,
   pricePerExtraFourPages: null as number | null,
   layoutPrice: null as number | null,
@@ -229,6 +288,16 @@ const form = reactive({
   printPricePerExtraSpread: null as number | null,
   badgeType: null as BadgeType | null,
   badgeText: '',
+  printLeadTime: '',
+  layoutLeadTime: '',
+  printFormat: '',
+  layoutFormat: '',
+  printMaterial: '',
+  layoutMaterial: '',
+  printVariantDescription: '',
+  layoutVariantDescription: '',
+  deliveryPriceFrom: null as number | null,
+  layoutDeliveryNote: '',
   isActive: true,
   sortOrder: 0,
   seoTitle: '',
@@ -279,9 +348,11 @@ function fillForm(item: Awaited<ReturnType<typeof adminMagazineTypesApi.getOne>>
   form.name = item.name
   form.slug = item.slug
   form.description = item.description ?? ''
+  form.tagsText = (item.tags ?? []).join(', ')
   form.coverImage = item.coverImage ?? null
   form.basePrice = item.basePrice != null ? Number(item.basePrice) : null
   form.oldPrice = item.oldPrice != null ? Number(item.oldPrice) : null
+  form.oldPrintPrice = item.oldPrintPrice != null ? Number(item.oldPrintPrice) : null
   form.includedSpreads = item.includedSpreads
   form.pricePerExtraFourPages = item.pricePerExtraFourPages != null ? Number(item.pricePerExtraFourPages) : null
   form.layoutPrice = item.layoutPrice != null ? Number(item.layoutPrice) : form.basePrice
@@ -292,6 +363,16 @@ function fillForm(item: Awaited<ReturnType<typeof adminMagazineTypesApi.getOne>>
     item.printPricePerExtraSpread != null ? Number(item.printPricePerExtraSpread) : null
   form.badgeType = item.badgeType ?? null
   form.badgeText = item.badgeText ?? ''
+  form.printLeadTime = item.printLeadTime ?? ''
+  form.layoutLeadTime = item.layoutLeadTime ?? ''
+  form.printFormat = item.printFormat ?? ''
+  form.layoutFormat = item.layoutFormat ?? ''
+  form.printMaterial = item.printMaterial ?? ''
+  form.layoutMaterial = item.layoutMaterial ?? ''
+  form.printVariantDescription = item.printVariantDescription ?? ''
+  form.layoutVariantDescription = item.layoutVariantDescription ?? ''
+  form.deliveryPriceFrom = item.deliveryPriceFrom != null ? Number(item.deliveryPriceFrom) : null
+  form.layoutDeliveryNote = item.layoutDeliveryNote ?? ''
   form.isActive = item.isActive
   form.sortOrder = item.sortOrder
   form.seoTitle = item.seoTitle ?? ''
@@ -316,11 +397,30 @@ async function savePatch(payload: Record<string, unknown>): Promise<void> {
   }
 }
 
+function blankToNull(value: string): string | null {
+  const trimmed = value.trim()
+  return trimmed ? trimmed : null
+}
+
+function optionalNumber(value: unknown): number | null {
+  if (value == null || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
+function parseTags(value: string): string[] {
+  return value
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0)
+}
+
 function saveGeneral(): Promise<void> {
   return savePatch({
     name: form.name.trim(),
     slug: form.slug.trim(),
     description: form.description.trim() || undefined,
+    tags: parseTags(form.tagsText),
     sortOrder: form.sortOrder,
     isActive: form.isActive,
   })
@@ -332,8 +432,19 @@ function savePrice(): Promise<void> {
     printPrice: form.printPrice ?? undefined,
     layoutPricePerExtraSpread: form.layoutPricePerExtraSpread ?? undefined,
     printPricePerExtraSpread: form.printPricePerExtraSpread ?? undefined,
-    oldPrice: form.oldPrice ?? undefined,
+    oldPrice: optionalNumber(form.oldPrice),
+    oldPrintPrice: optionalNumber(form.oldPrintPrice),
     includedSpreads: form.includedSpreads ?? undefined,
+    printLeadTime: blankToNull(form.printLeadTime),
+    layoutLeadTime: blankToNull(form.layoutLeadTime),
+    printFormat: blankToNull(form.printFormat),
+    layoutFormat: blankToNull(form.layoutFormat),
+    printMaterial: blankToNull(form.printMaterial),
+    layoutMaterial: blankToNull(form.layoutMaterial),
+    printVariantDescription: blankToNull(form.printVariantDescription),
+    layoutVariantDescription: blankToNull(form.layoutVariantDescription),
+    deliveryPriceFrom: optionalNumber(form.deliveryPriceFrom),
+    layoutDeliveryNote: blankToNull(form.layoutDeliveryNote),
   })
 }
 
@@ -427,5 +538,12 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: $spacing-4;
   max-width: 560px;
+}
+
+.mt-edit-page__section {
+  margin: $spacing-2 0 0;
+  font-size: $font-size-body-sm;
+  font-weight: $font-weight-semibold;
+  color: $text-primary;
 }
 </style>

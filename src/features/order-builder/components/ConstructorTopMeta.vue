@@ -1,6 +1,7 @@
 <template>
   <div class="constructor-price">
-    <p v-if="quote" class="constructor-price__line">
+    <span v-if="route.name === 'create-order'" class="constructor-price__line">Шаг 1 из 5</span>
+    <p v-else-if="quote" class="constructor-price__line">
       <span>Макет</span>
       <span :key="`layout-${layoutTick}`" class="constructor-price__amount" :class="{ 'is-ticking': layoutTick > 0 }">
         {{ formatRub(quote.layoutTotal) }}
@@ -60,10 +61,6 @@ const route = useRoute()
 const pricing = computed((): JournalSpreadPricing | null => {
   const order = props.order ?? store.order
   const selected = store.selectedMagazineType
-  // Step 1 is the type picker: the header follows the card, even if a previous draft is still in memory.
-  if (route.name === 'create-order' && selected) {
-    return selected
-  }
   if (selected && order && selected.id === order.magazineTypeId) {
     return selected
   }
@@ -75,10 +72,6 @@ const pricing = computed((): JournalSpreadPricing | null => {
 
 const spreadCount = computed(() => {
   const order = props.order ?? store.order
-  const selected = store.selectedMagazineType
-  if (route.name === 'create-order' && (!order || (selected && selected.id !== order.magazineTypeId))) {
-    return 0
-  }
   return order ? countSpreadSlots(order.journalPages) : 0
 })
 
