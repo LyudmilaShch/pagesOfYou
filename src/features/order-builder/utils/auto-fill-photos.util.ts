@@ -2,6 +2,8 @@ import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { mapTree, walkTree } from '@/modules/editor/utils/element-tree.util'
 import type { GalleryPhoto } from '../api/photo-gallery.api'
+import { collectEmptyAutoFillSlots } from './missing-photos.util'
+import { samePhotoUrl } from './strip-photo-url.util'
 import type { JournalPage } from '../types/order.types'
 
 export interface AutoFillPlaceholder {
@@ -113,49 +115,60 @@ export interface AutoFillJournalPagesResult {
 export function applyAutoFillToJournalPages(
   journalPages: JournalPage[],
   photos: GalleryPhoto[],
+  onlyPageIds?: ReadonlySet<string>,
 ): AutoFillJournalPagesResult {
-  const availablePhotos: AutoFillPhoto[] = photos.map((photo) => ({
-    id: photo.id,
-    url: photo.url,
-    aspectRatio: photo.width && photo.height ? photo.width / photo.height : 1,
-    area: photo.width && photo.height ? photo.width * photo.height : null,
-  }))
+  const targets = collectEmptyAutoFillSlots(journalPages, onlyPageIds)
+  const eligible = new Map<string, Set<string>>()
+  for (const { journalPageId, elementId } of targets) {
+    const ids = eligible.get(journalPageId) ?? new Set<string>()
+    ids.add(elementId)
+    eligible.set(journalPageId, ids)
+  }
 
-  const changedPages: AutoFillJournalPagesResult['changedPages'] = []
-  let filledCount = 0
-  let remainingEmptyCount = 0
-
-  // Shrinks as pages are processed — a photo used on one page must not be offered again for a
-  // later page. matchPhotosToPlaceholders only de-dupes *within* a single call, so cross-page
-  // uniqueness has to be enforced here, across calls.
-  let remainingPhotos = availablePhotos
-
-  for (const page of journalPages) {
-    const canvas = normalizeCanvasData(page.pageSnapshot)
-    const emptyPlaceholders: AutoFillPlaceholder[] = []
-
-    walkTree(canvas.elements, (element) => {
-      if (element.type === 'photo-placeholder' && !element.defaultImageUrl) {
-        const width = element.size.width > 0 ? element.size.width : 1
-        const height = element.size.height > 0 ? element.size.height : 1
-        emptyPlaceholders.push({
-          elementId: element.id,
-          aspectRatio: width / height,
-          area: width * height,
-        })
-      }
-    })
-
-    if (emptyPlaceholders.length === 0) {
-      continue
+  const used: string[] = []
+  const slots: AutoFillPlaceholder[] = []
+  const pages = journalPages.map((page) => {
+    for (const value of page.placeholderValues) {
+      const url = value.jsonValue?.url?.trim()
+      if (value.valueType === 'PHOTO' && url) used.push(url)
     }
 
-    const assignments = matchPhotosToPlaceholders(emptyPlaceholders, remainingPhotos)
-    remainingEmptyCount += emptyPlaceholders.length - assignments.size
+    const canvas = normalizeCanvasData(page.pageSnapshot)
+    // The same template (and element id) may occur on several spreads.
+    const keys = new Map<string, string>()
+    walkTree(canvas.elements, (element) => {
+      if (element.type !== 'photo-placeholder') return
+      if (element.defaultImageUrl) used.push(element.defaultImageUrl.trim())
+      if (!eligible.get(page.id)?.has(element.id)) return
 
-    if (assignments.size > 0) {
-      const usedUrls = new Set(assignments.values())
-      remainingPhotos = remainingPhotos.filter((photo) => !usedUrls.has(photo.url))
+      const key = String(slots.length)
+      keys.set(element.id, key)
+      const width = Math.max(1, element.size.width)
+      const height = Math.max(1, element.size.height)
+      slots.push({ elementId: key, aspectRatio: width / height, area: width * height })
+    })
+    return { page, canvas, keys }
+  })
+
+  const available: AutoFillPhoto[] = []
+  for (const photo of photos) {
+    if (!photo.url || used.some((url) => samePhotoUrl(url, photo.url))) continue
+    used.push(photo.url)
+    available.push({
+      id: photo.id,
+      url: photo.url,
+      aspectRatio: photo.width && photo.height ? photo.width / photo.height : 1,
+      area: photo.width && photo.height ? photo.width * photo.height : null,
+    })
+  }
+
+  const matches = matchPhotosToPlaceholders(slots, available)
+  const changedPages: AutoFillJournalPagesResult['changedPages'] = []
+  for (const { page, canvas, keys } of pages) {
+    const assignments = new Map<string, string>()
+    for (const [elementId, key] of keys) {
+      const url = matches.get(key)
+      if (url) assignments.set(elementId, url)
     }
 
     if (assignments.size === 0) {
@@ -175,7 +188,6 @@ export function applyAutoFillToJournalPages(
       return { ...leaf, defaultImageUrl: url, cropX: 0, cropY: 0, imageScale: 1 }
     })
 
-    filledCount += assignments.size
     changedPages.push({
       journalPageId: page.id,
       canvasData: { ...canvas, elements: nextElements },
@@ -183,5 +195,5 @@ export function applyAutoFillToJournalPages(
     })
   }
 
-  return { changedPages, filledCount, remainingEmptyCount }
+  return { changedPages, filledCount: matches.size, remainingEmptyCount: slots.length - matches.size }
 }

@@ -43,10 +43,10 @@ import {
   saveLocalDraft,
   type StoredLocalDraft,
 } from '../utils/local-draft-storage.util'
-import { samePhotoUrl, stripPhotoUrlFromJournalPages } from '../utils/strip-photo-url.util'
+import { stripPhotoUrlFromJournalPages } from '../utils/strip-photo-url.util'
 import { toPlaceholderInputs } from '../utils/guest-draft-placeholders.util'
 import { rememberAdoptedLocalOrder } from '../utils/adopted-local-order.util'
-import { collectEmptyAutoFillSlots } from '../utils/missing-photos.util'
+import { applyAutoFillToJournalPages } from '../utils/auto-fill-photos.util'
 import { resolvePhotoGalleryScope } from '../utils/guest-gallery.util'
 import { calculateJournalPrice } from '../utils/pricing.util'
 import { useAuthStore } from '@/stores/auth.store'
@@ -1079,11 +1079,6 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
       return
     }
 
-    const targets = collectEmptyAutoFillSlots(order.value.journalPages, new Set(pageIds))
-    if (targets.length === 0) {
-      return
-    }
-
     let photos
     try {
       photos = await photoGalleryApi.list(currentGalleryScope())
@@ -1091,34 +1086,14 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
       return
     }
 
-    const placed: string[] = []
-    for (const page of order.value.journalPages) {
-      for (const value of page.placeholderValues) {
-        const url = value.valueType === 'PHOTO' ? value.jsonValue?.url?.trim() : ''
-        if (url) {
-          placed.push(url)
-        }
-      }
-    }
-
-    const unused = photos.filter(
-      (photo) => photo.url && !placed.some((url) => samePhotoUrl(url, photo.url)),
-    )
-    const byPage = new Map<string, Array<{ elementId: string; url: string }>>()
-    unused.slice(0, targets.length).forEach((photo, index) => {
-      const target = targets[index]
-      const list = byPage.get(target.journalPageId) ?? []
-      list.push({ elementId: target.elementId, url: photo.url })
-      byPage.set(target.journalPageId, list)
-    })
-
-    for (const [journalPageId, values] of byPage) {
+    const result = applyAutoFillToJournalPages(order.value.journalPages, photos, new Set(pageIds))
+    for (const { journalPageId, assignments } of result.changedPages) {
       await savePlaceholders(
         journalPageId,
-        values.map((value) => ({
-          elementId: value.elementId,
+        [...assignments].map(([elementId, url]) => ({
+          elementId,
           valueType: 'PHOTO' as const,
-          jsonValue: { url: value.url },
+          jsonValue: { url },
         })),
       )
     }

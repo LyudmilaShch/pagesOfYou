@@ -58,7 +58,8 @@ const grownHeight = ref<number | null>(null)
 
 function grow(el: HTMLTextAreaElement): void {
   el.style.height = 'auto'
-  const next = el.scrollHeight
+  const border = el.offsetHeight - el.clientHeight
+  const next = el.scrollHeight + border
   el.style.height = `${next}px`
   grownHeight.value = next
 }

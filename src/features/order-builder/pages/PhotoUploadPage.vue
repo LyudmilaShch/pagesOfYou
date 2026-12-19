@@ -230,7 +230,7 @@
                 v-if="photos.length > 0"
                 type="button"
                 class="photo-upload-page__distribute"
-                :disabled="distributing || missingPhotoCount === 0"
+                :disabled="distributing || uploading || !hasAutoFillSlots"
                 :aria-busy="distributing"
                 @click="distributePhotos"
               >
@@ -429,6 +429,7 @@ import { ensureOrderForRoute } from '../utils/ensure-order-for-route.util'
 import { getGalleryScope } from '../utils/photo-gallery-scope.util'
 import { getJournalPageDisplayName } from '../utils/journal-structure.util'
 import {
+  collectEmptyAutoFillSlots,
   countEmptyPhotoSlots,
   countPhotosToUpload,
   hasMissingCustomerPhotos,
@@ -513,6 +514,7 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const { isMobile: isMobileViewport, isTablet } = useViewport()
 
 const missingPhotoPages = computed(() => collectPhotoSlotPreview(store.order?.journalPages ?? []))
+const hasAutoFillSlots = computed(() => collectEmptyAutoFillSlots(store.order?.journalPages ?? []).length > 0)
 const missingPhotoCount = computed(() => countEmptyPhotoSlots(missingPhotoPages.value))
 const photosToUpload = computed(() => countPhotosToUpload(store.order?.journalPages ?? []))
 
@@ -745,13 +747,17 @@ function markPhotoLoaded(id: string, event: Event): void {
 }
 
 async function distributePhotos(): Promise<void> {
-  if (!store.order || distributing.value) {
+  if (!store.order || distributing.value || uploading.value) {
     return
   }
 
   distributing.value = true
   try {
     const result = applyAutoFillToJournalPages(store.order.journalPages, photos.value)
+    if (!result.filledCount) {
+      uploadErrors.value = ['Все фото уже размещены. Добавьте ещё фото или выберите снимок вручную.']
+      return
+    }
     for (const changed of result.changedPages) {
       await store.savePlaceholders(
         changed.journalPageId,
@@ -1843,13 +1849,19 @@ onBeforeUnmount(() => {
     justify-content: center;
     gap: 2px;
     padding: 2px;
-    // iOS Safari renders a `<button>` with its own native chrome (rounded corners, subtle
-    // gradient/inset edges) unless this is explicitly turned off — without it, that system
-    // styling was compositing over this element's own left/right border, leaving only the
-    // top/bottom dashes visibly drawn.
     -webkit-appearance: none;
     appearance: none;
-    border: 1.5px dashed $accent;
+    position: relative;
+    border: 0;
+
+    // Keep all four edges inside the scroll viewport, including at fractional zoom.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 1px;
+      pointer-events: none;
+      border: 2px dashed $accent;
+    }
     border-radius: 0;
     background: $white;
     cursor: pointer;
@@ -1857,8 +1869,11 @@ onBeforeUnmount(() => {
 
     &:hover,
     &:active {
-      border-color: $accent-deep;
       background: $accent-tint;
+
+      &::after {
+        border-color: $accent-deep;
+      }
     }
   }
 }

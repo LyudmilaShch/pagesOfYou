@@ -925,7 +925,7 @@ function fittedText(leaf: TextPlaceholder | AiTextPlaceholder): string {
     raw,
     (value) =>
       measureKonvaText({
-        text: value,
+        text: leaf.textTransform === 'uppercase' ? value.toUpperCase() : value,
         element: leaf as TextPlaceholder,
         maxWidth: Math.max(1, leaf.size.width),
       }).textHeight,

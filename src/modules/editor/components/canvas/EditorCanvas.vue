@@ -403,6 +403,8 @@ import {
   spreadLogicalXToVisual,
 } from '../../utils/spread.util'
 import type { SpreadPageSide } from '../../utils/spread.util'
+import { getTextConfig } from '../../adapters/konva/element-node.adapter'
+import type { TextPlaceholder } from '../../models/text-placeholder.model'
 import { selectionOutlineBounds, type SelectionOutlineRect } from '../../utils/selection-outline.util'
 import { getPhotoRenderBox } from '../../utils/photo-frame.util'
 import {
@@ -445,7 +447,7 @@ import {
 } from '../../utils/photo-drop.util'
 import { MIN_TEXT_BOX_WIDTH } from '../../constants/text.constants'
 import { installTextFontWatch, textFontRevision } from '../../utils/custom-fonts.util'
-import { remeasureRenderedText } from '../../utils/text-measure.util'
+import { getTextInkRect, remeasureRenderedText } from '../../utils/text-measure.util'
 import { isTextPlaceholderType } from '../../utils/normalize-text-placeholder.util'
 import type { PageElement } from '../../models'
 import { isAiTextElement, isGroupElement, isTextElement, isTocElement } from '../../models'
@@ -1317,26 +1319,21 @@ function installOutlineClientRect(
   }
 }
 
-/** Rotated photo bitmap sticks out of the frame. The frame clip hides that overflow, but
- * Konva's own client rect still measures it, so the selection box grows past what is visible. */
-/** Text stroke is painted around the glyphs, but Konva's client rect grows by the full stroke
- * and past the frame. The selection should stay on the text box the admin actually sized. */
-function visibleTextSelectionBounds(element: PageElement): SelectionOutlineRect | null {
+/** Measure in local coordinates so the transformer applies rotation exactly once. */
+function visibleTextSelectionBounds(node: Konva.Group, element: PageElement): SelectionOutlineRect | null {
   if (!isTextElement(element) && !isAiTextElement(element) && !isTocElement(element)) {
     return null
   }
-  const effect = element.effect
-  if (effect?.type !== 'stroke' && effect?.type !== 'outlined') {
-    return null
+  // Echo layers precede the main text. Split spreads paint outside the transform group.
+  const text = node.find<Konva.Text>('Text').at(-1)?.text() ?? getTextConfig(element)?.text
+  if (text) {
+    const ink = getTextInkRect(element as TextPlaceholder, text)
+    if (ink.width > 0 && ink.height > 0) return ink
   }
-  return {
-    x: 0,
-    y: 0,
-    width: element.size.width,
-    height: Math.max(element.size.height, 1),
-  }
+  return selectionOutlineBounds(element)
 }
 
+/** A rotated bitmap can extend beyond its clipped frame. */
 function visiblePhotoSelectionBounds(element: PageElement): SelectionOutlineRect | null {
   if (element.type !== 'photo-placeholder' || Math.abs(element.imageRotation ?? 0) <= 0.001) {
     return null
@@ -1379,7 +1376,7 @@ function prepareNodeForTransformer(
   )
   prepareInnerNodeForTransformer(node, size)
 
-  const visibleText = visibleTextSelectionBounds(element)
+  const visibleText = visibleTextSelectionBounds(node, element)
   const visiblePhoto = visiblePhotoSelectionBounds(element)
   const visible = visibleText ?? visiblePhoto
   if (visible) {

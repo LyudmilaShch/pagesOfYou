@@ -1,6 +1,9 @@
+import type { JournalPage } from '../types/order.types'
+import type { GalleryPhoto } from '../api/photo-gallery.api'
 import { describe, expect, it } from 'vitest'
 
 import {
+  applyAutoFillToJournalPages,
   matchPhotosToPlaceholders,
   type AutoFillPhoto,
   type AutoFillPlaceholder,
@@ -41,5 +44,64 @@ describe('matchPhotosToPlaceholders', () => {
     )
 
     expect(assignments.get('slot')).toBe('unknown.jpg')
+  })
+})
+
+function page(id: string, width = 100, questionKey: string | null = null): JournalPage {
+  return {
+    id,
+    slotType: 'SPREAD',
+    placeholderValues: [],
+    pageSnapshot: {
+      elements: [{
+        id: 'repeated-slot',
+        type: 'photo-placeholder',
+        position: { x: 0, y: 0 },
+        size: { width, height: width },
+        questionKey,
+      }],
+    },
+  } as unknown as JournalPage
+}
+
+function file(id: string, width = 100): GalleryPhoto {
+  return { id, url: '/uploads/' + id, width, height: width, isFavorite: false, originalName: null, createdAt: '' }
+}
+
+describe('applyAutoFillToJournalPages', () => {
+  it('preserves manual crop and ignores the corresponding absolute gallery URL', () => {
+    const manual = page('manual')
+    manual.placeholderValues.push({
+      id: 'saved', elementId: 'repeated-slot', valueType: 'PHOTO', source: 'OVERRIDDEN',
+      textValue: null, jsonValue: { url: 'https://example.org/uploads/used', cropX: 12 },
+    })
+    const result = applyAutoFillToJournalPages([manual, page('empty')], [file('used'), file('new')])
+    expect(result.changedPages.map((item) => item.journalPageId)).toEqual(['empty'])
+    expect(result.changedPages[0].assignments.get('repeated-slot')).toBe('/uploads/new')
+    expect(manual.placeholderValues[0].jsonValue?.cropX).toBe(12)
+  })
+
+  it('reserves the cover for manual selection', () => {
+    const cover = page('cover')
+    cover.slotType = 'COVER'
+    expect(applyAutoFillToJournalPages([cover], [file('one')]).filledCount).toBe(0)
+  })
+
+  it('skips questionnaire slots', () => {
+    expect(applyAutoFillToJournalPages([page('q', 100, 'question')], [file('one')]).filledCount).toBe(0)
+  })
+
+  it('matches sizes across spreads with repeated template ids', () => {
+    const result = applyAutoFillToJournalPages([page('first'), page('second', 500)], [file('small'), file('big', 4000)])
+    expect(result.changedPages.map((item) => item.assignments.get('repeated-slot')))
+      .toEqual(['/uploads/small', '/uploads/big'])
+  })
+
+  it('excludes earlier snapshot placements when filling only new spreads', () => {
+    const first = applyAutoFillToJournalPages([page('old')], [file('used')])
+    const old = { ...page('old'), pageSnapshot: first.changedPages[0].canvasData }
+    const result = applyAutoFillToJournalPages([old, page('other'), page('new')], [file('used')], new Set(['new']))
+    expect(result.filledCount).toBe(0)
+    expect(result.remainingEmptyCount).toBe(1)
   })
 })

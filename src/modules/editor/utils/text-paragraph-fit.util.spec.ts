@@ -17,6 +17,11 @@ describe('fitParagraphSpacing', () => {
     expect(fitParagraphSpacing(text, lineCountHeight, 20)).toBe('Абзац один.\nАбзац два.')
   })
 
+  it('collapses whitespace-only paragraphs with Windows line breaks', () => {
+    const text = 'Один.\r\n  \r\n\t\r\nДва.'
+    expect(fitParagraphSpacing(text, lineCountHeight, 20)).toBe('Один.\nДва.')
+  })
+
   it('leaves a single break untouched', () => {
     const text = 'Строка один.\nСтрока два.'
     expect(fitParagraphSpacing(text, lineCountHeight, 10)).toBe(text)

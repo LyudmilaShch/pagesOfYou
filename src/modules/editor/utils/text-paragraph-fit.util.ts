@@ -6,7 +6,8 @@ export function fitParagraphSpacing(
   heightOf: (value: string) => number,
   maxHeight: number,
 ): string {
-  if (!text.includes('\n\n')) {
+  const gap = /\r?\n(?:[^\S\r\n]*\r?\n)+/g
+  if (!gap.test(text)) {
     return text
   }
 
@@ -15,5 +16,5 @@ export function fitParagraphSpacing(
     return text
   }
 
-  return text.replace(/[^\S\n]*\n[^\S\n]*\n+/g, '\n')
+  return text.replace(gap, '\n')
 }

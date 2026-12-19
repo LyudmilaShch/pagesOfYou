@@ -310,7 +310,8 @@ async function resizePrompt(): Promise<void> {
     return
   }
   el.style.height = 'auto'
-  el.style.height = `${el.scrollHeight}px`
+  const border = el.offsetHeight - el.clientHeight
+  el.style.height = `${el.scrollHeight + border}px`
 }
 
 function openEdit(item: AiTextItem): void {
