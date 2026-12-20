@@ -65,5 +65,9 @@ export interface AiTextPlaceholder extends PageElementBase {
   textTransform: TextTransform
   textSizingMode: TextSizingMode
   color: string
+  coverLight?: string
+  coverDark?: string
+  coverLightEffect?: string
+  coverDarkEffect?: string
   effect: TextEffect | null
 }

@@ -20,6 +20,7 @@ import {
 } from '@/modules/editor/utils/custom-fonts.util'
 import { remeasureRenderedText } from '@/modules/editor/utils/text-measure.util'
 import { pendingImageLoads } from '@/modules/editor/utils/image-loading-tracker.util'
+import { coverRender } from '@/features/order-builder/utils/cover-color.util'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
 import { tocEntriesForPage } from '@/features/order-builder/utils/journal-structure.util'
 import { adminOrdersApi } from '@/shared/api/admin/orders.api'
@@ -60,16 +61,23 @@ async function fetchDocument(): Promise<EditorSourceDocument> {
   if (!page) {
     throw new Error('Страница не найдена в этом заказе.')
   }
+  const canvas = materializeCanvasData(
+    normalizeCanvasData(page.pageSnapshot),
+    page.placeholderValues,
+    undefined,
+    tocEntriesForPage(order.journalPages, page.id),
+  )
+  if (page.slotType === 'COVER') {
+    await ensureCustomFontsLoaded()
+    await loadFontFamiliesForMeasure(collectFontFamilies(canvas.elements))
+  }
   return {
     id: page.id,
     name: page.magazinePage.name,
     pageType: page.slotType,
-    canvasData: materializeCanvasData(
-      normalizeCanvasData(page.pageSnapshot),
-      page.placeholderValues,
-      undefined,
-      tocEntriesForPage(order.journalPages, page.id),
-    ),
+    canvasData: page.slotType === 'COVER'
+      ? await coverRender(canvas, page.placeholderValues).settled()
+      : canvas,
   }
 }
 

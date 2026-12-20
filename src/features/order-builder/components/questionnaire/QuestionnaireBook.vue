@@ -78,10 +78,12 @@
                   :pick-enabled="pickEnabled"
                   :photo-action-hint="isCoverPage(half.pageId) ? COVER_PICK_TOOLTIP : undefined"
                   :ai-text-edit-enabled="aiTextEditEnabled"
+                  :cover-color-enabled="!turning && visibleCover?.id === half.pageId && !!coverPicker?.available"
                   :text-issue-messages="textIssueMessagesByPageId?.get(half.pageId)"
                   :ai-usage="aiUsage"
                   :toc-entries="tocEntriesFor(half.pageId)"
                   :visible-half="isSpreadPage(half.pageId) ? half.key : undefined"
+                  @edit-cover-color="coverPicker?.showFor($event)"
                   @drop-photo="(elementId, url) => emit('drop-photo', half.pageId, elementId, url)"
                   @crop-photo="(elementId) => emit('crop-photo', half.pageId, elementId)"
                   @pick-photo="(elementId) => emit('pick-photo', half.pageId, elementId)"
@@ -194,8 +196,9 @@
       </button>
     </div>
 
-    <div v-if="showStructureControls && store.order?.status === 'DRAFT'" class="questionnaire-book__toolbar">
+    <div v-if="showDraftTools || canEditCover || toolbarToggle" class="questionnaire-book__toolbar">
       <button
+        v-if="showDraftTools"
         type="button"
         class="questionnaire-book__reorder-btn"
         @click="spreadManagerOpen = true"
@@ -205,10 +208,33 @@
         <span class="questionnaire-book__btn-label-short">Развороты</span>
       </button>
 
+      <CoverTextColor
+        v-if="canEditCover && visibleCover"
+        ref="coverPicker"
+        v-slot="{ show, expanded }"
+        :hide-trigger="!showCoverColorButton"
+        :page="visibleCover"
+        :canvas="canvasDataByPageId.get(visibleCover.id)"
+        :disabled="store.isSaving"
+        :persist="store.savePlaceholders"
+      >
+        <button
+          type="button"
+          class="questionnaire-book__reorder-btn"
+          aria-label="Цвет текста обложки"
+          aria-haspopup="dialog"
+          :aria-expanded="expanded"
+          :disabled="turning"
+          @click="show"
+        >
+          Цвет текста
+        </button>
+      </CoverTextColor>
+
       <!-- Mobile only — lets a visitor opt out of page mode's auto-enlarged single-page view back
            into the desktop-style "whole spread at once" layout, and back. -->
       <button
-        v-if="viewToggleAvailable && showViewToggle"
+        v-if="toolbarToggle"
         type="button"
         class="questionnaire-book__view-toggle"
         :aria-label="pageModeEnabled ? 'Показать разворотом' : 'Показать постранично'"
@@ -241,6 +267,7 @@
 </template>
 
 <script setup lang="ts">
+import CoverTextColor from '../CoverTextColor.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
@@ -324,6 +351,7 @@ const props = defineProps<{
    * would only create more empty photo slots to fill. Defaults on, since every other caller wants
    * the full structure controls. */
   showStructureControls?: boolean
+  showCoverColorButton?: boolean
   /** Sizes the frame from the height its parent gives it instead of the width — every other
    * caller puts this in a fixed-width column and lets width drive a naturally-computed height, but
    * JournalReviewPage.vue instead gives it a fixed-HEIGHT area (so the whole step fits one screen
@@ -489,6 +517,11 @@ watch(
   { immediate: true },
 )
 
+const coverPicker = ref<InstanceType<typeof CoverTextColor> | null>(null)
+const visibleCover = computed(() => props.pages.find((page) => page.id === viewingPageId.value && page.slotType === 'COVER'))
+const toolbarToggle = computed(() => props.hideNav && viewToggleAvailable.value && showViewToggle.value)
+const showDraftTools = computed(() => showStructureControls.value && store.order?.status === 'DRAFT')
+const canEditCover = computed(() => visibleCover.value && store.order?.status !== 'PRINTING')
 const viewingIndex = computed(() => props.pages.findIndex((page) => page.id === viewingPageId.value))
 const viewingFill = computed(() =>
   viewingPageId.value ? props.fillByPageId.get(viewingPageId.value) ?? null : null,
@@ -1941,6 +1974,11 @@ defineExpose({ flip, toggleViewFormat })
 }
 
 .questionnaire-book__toolbar {
+  max-width: 100%;
+  &:not(:has(button)) {
+    display: none;
+  }
+
   // Above the page-mode layer. That layer scales the spread and paints outside its own box, so
   // without a stacking context here the enlarged page covers the spread/page toggle.
   position: relative;
@@ -1953,10 +1991,7 @@ defineExpose({ flip, toggleViewFormat })
   gap: $spacing-3;
 
   @include mobile-only {
-    // nowrap (not just shorter labels) is what actually guarantees one line — wrap was the
-    // default specifically so these could stack on a truly narrow screen, but the shorter mobile
-    // labels below are meant to always fit side by side instead.
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px;
   }
 }

@@ -904,12 +904,7 @@
 
           <p class="editor-properties__section-title">Цвет</p>
 
-          <EditorColorPicker
-            :model-value="textElement.color"
-            label="Цвет текста"
-            fallback="#111111"
-            @update:model-value="patchElement({ color: $event })"
-          />
+          <EditorTextColors :element="textElement" @patch="patchElement" />
 
         </div>
 
@@ -1578,6 +1573,7 @@ import type { PageBackgroundImageFit, SpreadBackgroundMode, SpreadBackgroundSide
 import EditorShapeStrokeFields from './EditorShapeStrokeFields.vue'
 import EditorShapeColorFields from './EditorShapeColorFields.vue'
 import EditorColorPicker from './EditorColorPicker.vue'
+import EditorTextColors from './EditorTextColors.vue'
 import EditorBorderFields from './EditorBorderFields.vue'
 import type { AdminPhotoFrame } from '@/shared/api/admin/photo-frames.api'
 import EditorStepperField from './EditorStepperField.vue'

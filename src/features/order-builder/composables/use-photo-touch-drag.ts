@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref } from 'vue'
 
-import { readPhotoDropTarget } from '../utils/photo-touch-drag.util'
+import { photoTargetInStack } from '../utils/photo-touch-drag.util'
 
 export interface PhotoTouchDrag {
   url: string
@@ -38,7 +38,7 @@ export function usePhotoTouchDrag(
     if (!current) {
       return
     }
-    const target = readPhotoDropTarget(document.elementFromPoint(event.clientX, event.clientY))
+    const target = photoTargetInStack(document.elementsFromPoint(event.clientX, event.clientY))
     if (target) {
       onDrop(target, current.url)
     }

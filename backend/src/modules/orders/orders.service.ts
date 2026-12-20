@@ -392,6 +392,39 @@ export class OrdersService {
     const elementMap = new Map(flattenTree(canvas.elements).map((element) => [element.id, element]));
 
     for (const input of dto.values) {
+      // A page-scoped style row has no text or photo value. In particular it must
+      // never turn a questionnaire photo into an OVERRIDDEN placement.
+      if (input.elementId === '__cover_colors__') {
+        const choices = input.jsonValue?.coverChoices;
+        if (
+          journalPage.slotType !== PageType.COVER || input.valueType !== PlaceholderValueType.TEXT ||
+          elementMap.has(input.elementId) || !choices || typeof choices !== 'object' || Array.isArray(choices)
+        ) {
+          throw new BadRequestException('Некорректные настройки обложки.');
+        }
+        const styles: Record<string, { color: string; variant: string }> = Object.create(null);
+        for (const [id, choice] of Object.entries(choices)) {
+          const target = elementMap.get(id);
+          if (!target || !['title-placeholder', 'subtitle-placeholder', 'text-placeholder', 'ai-text-placeholder'].includes(target.type)
+            || typeof choice?.color !== 'string' || choice.color.length > 64
+            || !/^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})|rgba?\([0-9., ]+\))$/i.test(choice.color)
+            || !['primary', 'light', 'dark', 'custom'].includes(choice.variant)) {
+            throw new BadRequestException('Некорректный цвет надписи.');
+          }
+          styles[id] = { color: choice.color, variant: choice.variant };
+        }
+        const data = {
+          valueType: PlaceholderValueType.TEXT,
+          source: PlaceholderSource.OVERRIDDEN,
+          jsonValue: { coverChoices: styles },
+        };
+        await this.prisma.placeholderValue.upsert({
+          where: { journalPageId_elementId: { journalPageId, elementId: input.elementId } },
+          create: { journalPageId, elementId: input.elementId, ...data },
+          update: data,
+        });
+        continue;
+      }
       const element = elementMap.get(input.elementId);
       // A manual edit of an ai-text-placeholder's generated text (the "pencil" icon on the
       // questionnaire book preview) also goes through this endpoint — deliberately NOT folded

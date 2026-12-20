@@ -213,6 +213,7 @@ import {
 } from '@/features/order-builder/constants/order-status.constants'
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
+import { coverRender } from '@/features/order-builder/utils/cover-color.util'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
 import { tocEntriesForPage } from '@/features/order-builder/utils/journal-structure.util'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
@@ -323,12 +324,13 @@ async function handleExportPdf(): Promise<void> {
  * the bare template. */
 function materializedCanvas(page: AdminOrderJournalPage): CanvasData {
   const pages = order.value?.journalPages ?? [page]
-  return materializeCanvasData(
+  const canvas = materializeCanvasData(
     normalizeCanvasData(page.pageSnapshot),
     page.placeholderValues,
     undefined,
     tocEntriesForPage(pages, page.id),
   )
+  return page.slotType === 'COVER' ? coverRender(canvas, page.placeholderValues).render() : canvas
 }
 
 function onStatusSelected(next: OrderStatus | null): void {

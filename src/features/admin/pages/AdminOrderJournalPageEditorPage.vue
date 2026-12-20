@@ -28,9 +28,10 @@ import EditorPage from '@/modules/editor/pages/EditorPage.vue'
 import { useEditorStore } from '@/modules/editor/store/editor.store'
 import type { EditorSourceDocument } from '@/modules/editor/models/page-template.model'
 import { normalizeCanvasData, type CanvasData } from '@/modules/editor/models/canvas-data.model'
-import { ensureCustomFontsLoaded } from '@/modules/editor/utils/custom-fonts.util'
 import { provideEditorLeftPanelExtraCategories } from '@/modules/editor/services/editor-left-panel-extra-category'
 import { provideEditorPhotoPicker } from '@/modules/editor/services/editor-photo-picker'
+import { collectFontFamilies, ensureCustomFontsLoaded, loadFontFamiliesForMeasure } from '@/modules/editor/utils/custom-fonts.util'
+import { coverRender } from '@/features/order-builder/utils/cover-color.util'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
 import { tocEntriesForPage } from '@/features/order-builder/utils/journal-structure.util'
 import { adminOrdersApi } from '@/shared/api/admin/orders.api'
@@ -104,16 +105,23 @@ async function fetchDocument(): Promise<EditorSourceDocument> {
 
   const page = await adminOrdersApi.getJournalPage(orderId.value, journalPageId.value)
 
+  const canvas = materializeCanvasData(
+    normalizeCanvasData(page.pageSnapshot),
+    page.placeholderValues,
+    undefined,
+    tocEntriesForPage(adminOrdersStore.current?.journalPages ?? [page], page.id),
+  )
+  if (page.slotType === 'COVER') {
+    await ensureCustomFontsLoaded()
+    await loadFontFamiliesForMeasure(collectFontFamilies(canvas.elements))
+  }
   return {
     id: page.id,
     name: page.magazinePage.name,
     pageType: page.slotType,
-    canvasData: materializeCanvasData(
-      normalizeCanvasData(page.pageSnapshot),
-      page.placeholderValues,
-      undefined,
-      tocEntriesForPage(adminOrdersStore.current?.journalPages ?? [page], page.id),
-    ),
+    canvasData: page.slotType === 'COVER'
+      ? await coverRender(canvas, page.placeholderValues).settled()
+      : canvas,
   }
 }
 

@@ -26,6 +26,10 @@ export interface TextPlaceholder extends PageElementBase {
    * Absent until the customer edits the text. The template editor never writes it. */
   designFontSize?: number
   color: string
+  coverLight?: string
+  coverDark?: string
+  coverLightEffect?: string
+  coverDarkEffect?: string
   maxLength: number
   required: boolean
   defaultText?: string

@@ -52,6 +52,7 @@ import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import type { PageElement } from '@/modules/editor/models'
 import { useEditorStore } from '@/modules/editor/store/editor.store'
 import JournalSpreadThumbnail from '@/modules/editor/components/JournalSpreadThumbnail.vue'
+import { coverRender } from '@/features/order-builder/utils/cover-color.util'
 import { materializeCanvasData } from '@/features/order-builder/utils/merge-placeholder-element.util'
 import { tocEntriesForPage } from '@/features/order-builder/utils/journal-structure.util'
 import { isFillableElement, isPlaceholderFilled } from '@/features/order-builder/utils/placeholder.utils'
@@ -114,12 +115,13 @@ const sidebarEntries = computed(() => {
  * template. */
 function materializedCanvas(page: AdminOrderJournalPage): CanvasData {
   const pages = store.current?.journalPages ?? [page]
-  return materializeCanvasData(
+  const canvas = materializeCanvasData(
     normalizeCanvasData(page.pageSnapshot),
     page.placeholderValues,
     undefined,
     tocEntriesForPage(pages, page.id),
   )
+  return page.slotType === 'COVER' ? coverRender(canvas, page.placeholderValues).render() : canvas
 }
 
 /** Required-field completeness — so an admin reviewing an order can see at a glance which

@@ -1,3 +1,4 @@
+import { coverRender } from './cover-color.util'
 import { normalizeCanvasData } from '@/modules/editor/models/canvas-data.model'
 import { isPhotoElement } from '@/modules/editor/models'
 import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
@@ -136,7 +137,7 @@ export function presentCustomerPageCanvas(
     return canvas
   }
 
-  return {
+  const visible = {
     ...canvas,
     elements: mapTree(canvas.elements, (leaf) => {
       const hideSample = shouldHideCoverAdminImage({
@@ -152,6 +153,11 @@ export function presentCustomerPageCanvas(
       return { ...leaf, defaultImageUrl: null } as LeafElement
     }),
   }
+  const localPhotos = new Set<string>()
+  localByElementId?.forEach((value, id) => {
+    if (value.jsonValue?.url) localPhotos.add(id)
+  })
+  return coverRender(visible, page.placeholderValues, localPhotos).render()
 }
 
 /** Every page of a journal, each with its table of contents filled from the same page list. */

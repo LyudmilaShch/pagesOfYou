@@ -245,9 +245,23 @@
 
         <aside class="checkout-summary">
           <div class="checkout-summary__cover">
-            <JournalSpreadThumbnail v-if="coverCanvas" :canvas-data="coverCanvas" :container-ratio="0.75" />
+            <JournalSpreadThumbnail
+              v-if="coverCanvas"
+              :canvas-data="coverCanvas"
+              :container-ratio="0.75"
+              :cover-color-enabled="!!coverPicker?.available"
+              @edit-cover-color="coverPicker?.showFor($event)"
+            />
           </div>
           <h3 class="checkout-summary__name">{{ order.magazineType.name }}</h3>
+          <CoverTextColor
+            v-if="coverPage && order.status !== 'PRINTING'"
+            ref="coverPicker"
+            :page="coverPage"
+            :canvas="coverCanvas"
+            :disabled="submitting || choosingVariant"
+            :persist="saveCoverColor"
+          />
 
           <div class="checkout-summary__row">
             <span>Макет</span>
@@ -276,7 +290,7 @@
             size="large"
             block
             class="checkout-summary__submit"
-            :disabled="!canSubmit || choosingVariant || (order.fulfillment === 'LAYOUT' && !confirmed)"
+            :disabled="savingCover || !canSubmit || choosingVariant || (order.fulfillment === 'LAYOUT' && !confirmed)"
             :loading="submitting"
             @click="handleFinalSubmit"
           >
@@ -299,6 +313,8 @@
 </template>
 
 <script setup lang="ts">
+import CoverTextColor from '../components/CoverTextColor.vue'
+import type { PlaceholderInput } from '../types/order.types'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -398,6 +414,23 @@ const productionDaysLabel = computed(
 const addressLabel = computed(() =>
   deliveryForm.method === 'COURIER' ? 'Адрес (улица, дом, квартира)' : 'Адрес пункта выдачи',
 )
+
+const coverPicker = ref<InstanceType<typeof CoverTextColor> | null>(null)
+const coverPage = computed(() => order.value?.journalPages.find((page) => page.slotType === 'COVER'))
+
+const savingCover = ref(false)
+
+async function saveCoverColor(pageId: string, values: PlaceholderInput[]) {
+  if (!coverPage.value) return
+  savingCover.value = true
+  try {
+    const saved = await ordersApi.savePlaceholders(orderId.value, pageId, values)
+    if (order.value?.id === saved.id) order.value.journalPages = saved.journalPages
+    if (builder.order?.id === saved.id) builder.order.journalPages = saved.journalPages
+  } finally {
+    savingCover.value = false
+  }
+}
 
 const coverCanvas = computed<CanvasData | null>(() => {
   const pages = order.value?.journalPages ?? []
@@ -1114,6 +1147,10 @@ function pluralizeDays(n: number): string {
   border-radius: $radius-sm;
   overflow: hidden;
   background: $bg-tertiary;
+}
+
+.checkout-summary__name:has(+ .cover-color) {
+  margin-bottom: 0;
 }
 
 .checkout-summary__name {

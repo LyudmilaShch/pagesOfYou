@@ -56,6 +56,7 @@ import { createElementFromLibrary } from '../factories/create-element.factory'
 import type { LibraryElementType } from '../factories/create-element.factory'
 import { toStoredAssetPath } from '@/shared/config/assets'
 import type { PageElement } from '../models'
+import { isCoverPhrase } from '../utils/cover-phrase.util'
 import { isAiTextElement, isGroupElement, isTextElement, type ShapeElement } from '../models'
 import type { AiTextPlaceholder } from '../models/ai-text-placeholder.model'
 import type { GroupElement } from '../models/group-element.model'
@@ -257,7 +258,7 @@ export const useEditorStore = defineStore('editor', () => {
   let isApplyingHistory = false
   let debouncedHistorySnapshot: CanvasSnapshot | null = null
   let historyDebounceTimer: ReturnType<typeof setTimeout> | null = null
-  let liveTransformActive = ref(false)
+  const liveTransformActive = ref(false)
   /** Cascades successive pastes of the same copy diagonally instead of stacking them exactly on
    * top of each other — reset whenever a fresh copy is made. */
   let pasteCount = 0
@@ -1984,7 +1985,7 @@ export const useEditorStore = defineStore('editor', () => {
 
     let existing: AiTextPlaceholder | null = null
     walkTree(document.value.canvasData.elements, (node) => {
-      if (!existing && isAiTextElement(node) && node.contentSource === 'journal' && node.chainMode === 'phrases') {
+      if (!existing && isCoverPhrase(node)) {
         existing = node
       }
     })

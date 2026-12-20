@@ -221,12 +221,7 @@
               </template>
 
               <template v-if="activeCategory === 'color'">
-                <EditorColorPicker
-                  :model-value="styleElement.color"
-                  label="Цвет текста"
-                  fallback="#111111"
-                  @update:model-value="patchElement({ color: $event })"
-                />
+                <EditorTextColors :element="styleElement" @patch="patchElement" />
               </template>
 
               <template v-if="activeCategory === 'effects'">
@@ -862,7 +857,7 @@ import {
 } from '../utils/spread.util'
 import { normalizeElementRotation } from '../utils/transformer.util'
 import type { FrameAlignMode, FrameStretchAxis, LayoutFrameTarget } from '../utils/align-elements.util'
-import EditorColorPicker from './EditorColorPicker.vue'
+import EditorTextColors from './EditorTextColors.vue'
 import EditorBorderFields from './EditorBorderFields.vue'
 import EditorShapeStrokeFields from './EditorShapeStrokeFields.vue'
 import EditorShapeColorFields from './EditorShapeColorFields.vue'

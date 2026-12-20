@@ -15,6 +15,15 @@ function row(partial: Partial<PlaceholderValue> & Pick<PlaceholderValue, 'elemen
 }
 
 describe('toPlaceholderInputs', () => {
+  it('transfers settings without overriding questionnaire photos', () => {
+    const jsonValue = { coverChoices: { title: { color: '#101010', variant: 'custom' as const } } }
+    const inputs = toPlaceholderInputs([
+      row({ elementId: 'photo', valueType: 'PHOTO', source: 'AUTO', jsonValue: { url: '/a' } }),
+      row({ elementId: '__cover_colors__', valueType: 'TEXT', jsonValue }),
+    ])
+    assert.deepEqual(inputs, [{elementId:'__cover_colors__', valueType:'TEXT', jsonValue}])
+  })
+
   it('keeps a placed photo together with its crop', () => {
     const inputs = toPlaceholderInputs([
       row({

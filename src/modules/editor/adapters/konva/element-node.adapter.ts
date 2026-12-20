@@ -1092,12 +1092,11 @@ function getTextEffectKonvaProps(effect: TextEffect | null, textColor: string): 
         lineCap: 'round',
       }
     case 'neon':
-      // Radiates a colored shadow using the text's own base color (no separate color of its
-      // own) — 'glow' and 'blur' both widen the halo (Konva only exposes one shadowBlur radius
+      // 'glow' and 'blur' both widen the halo (Konva only exposes one shadowBlur radius
       // per node), while 'intensity' drives how opaque/bright that halo reads.
       return {
         fill: textColor,
-        shadowColor: textColor,
+        shadowColor: effect.params.color ?? textColor,
         shadowOpacity: Math.min(1, effect.params.intensity / 100),
         shadowBlur: effect.params.blur + effect.params.glow,
         shadowOffsetX: 0,

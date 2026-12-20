@@ -27,6 +27,7 @@
         class="spread-thumb__el"
         :class="{
           'spread-thumb__el--actionable': isActionableLeaf(leaf),
+          'spread-thumb__el--selected-phrase': selectedPhraseId === leaf.id,
           'spread-thumb__el--active': activeElementId === leaf.id,
           'spread-thumb__el--hovered': hoveredElementId === leaf.id,
           'spread-thumb__el--oversized': isOversizedLeaf(leaf),
@@ -34,13 +35,14 @@
           'spread-thumb__el--ai-awaiting': awaitingElementIds.has(leaf.id) && !pendingElementIds.has(leaf.id),
         }"
         :data-element-id="leaf.id"
+        :data-photo-slot="dropEnabled && isPhotoElement(leaf) ? leaf.id : undefined"
         :style="elementStyle(leaf)"
         @click="handleElementTap(leaf, $event)"
         @mousemove="handleElementMouseMove(leaf, $event)"
         @mouseleave="handleElementMouseLeave(leaf)"
-        @dragover.prevent="isPhotoElement(leaf) && leaf.defaultImageUrl && onDragOver(leaf.id)"
-        @dragleave="isPhotoElement(leaf) && leaf.defaultImageUrl && onDragLeave(leaf.id)"
-        @drop.prevent="isPhotoElement(leaf) && leaf.defaultImageUrl && onDrop($event, leaf.id)"
+        @dragover.prevent="onSlotDrag($event)"
+        @dragleave="dragOverElementId = null"
+        @drop.prevent="onSlotDrag($event)"
       >
         <template v-if="isPhotoElement(leaf) && leaf.defaultImageUrl">
           <div class="spread-thumb__photo-clip" :style="photoClipStyle(leaf)">
@@ -104,9 +106,6 @@
             'spread-thumb__photo-empty--drag-over': dropEnabled && dragOverElementId === leaf.id,
           }"
           :data-element-id="leaf.id"
-          @dragover.prevent="onDragOver(leaf.id)"
-          @dragleave="onDragLeave(leaf.id)"
-          @drop.prevent="onDrop($event, leaf.id)"
         >
           <v-tooltip v-if="pickEnabled" location="top" content-class="editor-tooltip--arrow-top">
             <template #activator="{ props: tooltipProps }">
@@ -176,7 +175,44 @@
             </template>
             {{ AWAITING_MESSAGE }}
           </v-tooltip>
-          <div v-if="aiTextEditEnabled" class="spread-thumb__photo-actions">
+        </template>
+
+        <div v-else-if="isTocElement(leaf)" class="spread-thumb__toc" :style="tocContainerStyle(leaf)">
+          <div
+            v-for="entry in resolveTocEntries(leaf)"
+            :key="entry.pageId"
+            class="spread-thumb__toc-entry"
+            :style="tocEntryStyle(leaf)"
+          >
+            <span class="spread-thumb__toc-title">{{ entry.title }}</span>
+            <span class="spread-thumb__toc-number">{{ entry.pageLabel }}</span>
+          </div>
+        </div>
+
+        <div v-else-if="isShapeElement(leaf)" class="spread-thumb__shape" :style="shapeStyle(leaf)" />
+
+        <div
+          v-if="hasTextActions(leaf)"
+          class="spread-thumb__photo-actions"
+          :class="{ 'spread-thumb__cover-actions': coverColorEnabled }"
+        >
+          <v-tooltip v-if="coverColorEnabled" location="top" content-class="editor-tooltip--arrow-top">
+            <template #activator="{ props: tooltipProps }">
+              <button
+                v-bind="tooltipProps"
+                type="button"
+                class="spread-thumb__photo-action-btn"
+                aria-label="Изменить цвет этой надписи"
+                aria-haspopup="dialog"
+                @pointerdown.stop
+                @click.stop="openTextColor(leaf.id)"
+              >
+                <v-icon size="14" color="black">mdi-palette-outline</v-icon>
+              </button>
+            </template>
+            Изменить цвет текста
+          </v-tooltip>
+          <template v-if="aiTextEditEnabled && isAiTextElement(leaf)">
             <v-tooltip location="top" content-class="editor-tooltip--arrow-top">
               <template #activator="{ props: tooltipProps }">
                 <button
@@ -217,22 +253,8 @@
                 Сгенерировать другой вариант<template v-if="aiUsage"> · осталось сегодня: {{ aiUsage.remaining }}</template>
               </template>
             </v-tooltip>
-          </div>
-        </template>
-
-        <div v-else-if="isTocElement(leaf)" class="spread-thumb__toc" :style="tocContainerStyle(leaf)">
-          <div
-            v-for="entry in resolveTocEntries(leaf)"
-            :key="entry.pageId"
-            class="spread-thumb__toc-entry"
-            :style="tocEntryStyle(leaf)"
-          >
-            <span class="spread-thumb__toc-title">{{ entry.title }}</span>
-            <span class="spread-thumb__toc-number">{{ entry.pageLabel }}</span>
-          </div>
+          </template>
         </div>
-
-        <div v-else-if="isShapeElement(leaf)" class="spread-thumb__shape" :style="shapeStyle(leaf)" />
       </div>
     </div>
   </div>
@@ -252,6 +274,8 @@ import type {
   TocPlaceholder,
 } from '../models'
 import { isAiTextElement, isPhotoElement, isShapeElement, isTextElement, isTocElement } from '../models'
+import { textEffectPreview } from '../utils/text-effect-preview.util'
+import { photoTargetInStack } from '@/features/order-builder/utils/photo-touch-drag.util'
 import { flattenTree } from '../utils/element-tree.util'
 import { ensureCustomFontsLoaded } from '../utils/custom-fonts.util'
 import { A4_PAGE_HEIGHT, A4_PAGE_WIDTH } from '../constants/page.constants'
@@ -277,6 +301,8 @@ import {
 const props = withDefaults(
   defineProps<{
     canvasData: CanvasData
+    selectedPhraseId?: string | null
+    coverColorEnabled?: boolean
     /** When set, this component sizes its OWN height from its measured width (`width / containerRatio`,
      * via JS) instead of expecting a parent-supplied `height: 100%` box. Needed inside a CSS Grid cell
      * whose column comes from `auto-fill`/`minmax(_, 1fr)`: `aspect-ratio`/`padding-bottom` (both
@@ -338,6 +364,13 @@ const props = withDefaults(
   {
     pendingElementIds: () => new Set(),
     awaitingElementIds: () => new Set(),
+    selectedPhraseId: null,
+    containerRatio: undefined,
+    photoActionHint: undefined,
+    textIssueMessages: undefined,
+    aiUsage: undefined,
+    tocEntries: undefined,
+    visibleHalf: undefined,
     dropEnabled: false,
     cropEnabled: false,
     pickEnabled: false,
@@ -346,6 +379,8 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  'edit-cover-color': [elementId: string]
+  'select-phrase': [elementId: string]
   'drop-photo': [elementId: string, url: string]
   'crop-photo': [elementId: string]
   'pick-photo': [elementId: string]
@@ -361,10 +396,22 @@ const isAiLimitReached = computed(
 
 const AWAITING_MESSAGE = 'Напишем текст, когда нажмёте «Далее»'
 
+function hasTextActions(leaf: LeafElement): boolean {
+  if (props.pendingElementIds.has(leaf.id)) return false
+  return (props.coverColorEnabled && (isTextElement(leaf) || isAiTextElement(leaf))) ||
+    (props.aiTextEditEnabled && isAiTextElement(leaf))
+}
+
+function openTextColor(id: string) {
+  activeElementId.value = null
+  emit('edit-cover-color', id)
+}
+
 function isActionableLeaf(leaf: LeafElement): boolean {
   return (
+    (props.selectedPhraseId !== null && (isTextElement(leaf) || isAiTextElement(leaf))) ||
     ((props.cropEnabled || props.pickEnabled) && isPhotoElement(leaf) && !!leaf.defaultImageUrl) ||
-    (props.aiTextEditEnabled && isAiTextElement(leaf) && !props.pendingElementIds.has(leaf.id))
+    hasTextActions(leaf)
   )
 }
 
@@ -452,6 +499,18 @@ function handleElementTap(leaf: LeafElement, event: MouseEvent): void {
   if (isOversizedLeaf(leaf) && !isWithinPageBounds(event)) {
     return
   }
+  if (props.selectedPhraseId !== null && (isTextElement(leaf) || isAiTextElement(leaf))) {
+    emit('select-phrase', leaf.id)
+    return
+  }
+  // A mouse already reveals the actions on hover. Don't pin them after a click.
+  if (
+    props.coverColorEnabled &&
+    hasTextActions(leaf) &&
+    'pointerType' in event &&
+    event.pointerType === 'mouse' &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  ) return
   activeElementId.value = activeElementId.value === leaf.id ? null : leaf.id
 }
 
@@ -502,27 +561,15 @@ function handleDocumentClick(event: MouseEvent): void {
   }
 }
 
-function onDragOver(elementId: string): void {
-  if (props.dropEnabled) {
-    dragOverElementId.value = elementId
-  }
-}
-
-function onDragLeave(elementId: string): void {
-  if (dragOverElementId.value === elementId) {
-    dragOverElementId.value = null
-  }
-}
-
-function onDrop(event: DragEvent, elementId: string): void {
-  dragOverElementId.value = null
-  if (!props.dropEnabled) {
-    return
-  }
+function onSlotDrag(event: DragEvent): void {
+  if (!props.dropEnabled) return
+  const stack = document.elementsFromPoint(event.clientX, event.clientY)
+    .filter(node => containerRef.value?.contains(node))
+  const id = photoTargetInStack(stack)?.elementId
+  dragOverElementId.value = event.type === 'dragover' && id ? id : null
+  if (event.type !== 'drop' || !id) return
   const url = event.dataTransfer?.getData('text/plain')
-  if (url) {
-    emit('drop-photo', elementId, url)
-  }
+  if (url) emit('drop-photo', id, url)
 }
 
 const containerRef = ref<HTMLDivElement | null>(null)
@@ -955,6 +1002,7 @@ function textInnerStyle(leaf: TextPlaceholder | AiTextPlaceholder): Record<strin
     fontWeight: String(leaf.fontWeight ?? 400),
     fontStyle: leaf.fontItalic ? 'italic' : 'normal',
     color: leaf.color,
+    ...textEffectPreview(leaf.effect, leaf.color),
     textAlign: leaf.textAlign,
     textTransform: leaf.textTransform === 'uppercase' ? 'uppercase' : 'none',
     lineHeight: String(leaf.lineHeight ?? 1.2),
@@ -1096,7 +1144,7 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   // toggling its crop/replace buttons — reading as "these appear even when I didn't click the
   // photo." Routing pointer events to the parent instead (which IS sized to the real slot) fixes
   // that; the parent already owns the click/drag handling this <img> used to have directly (see
-  // the template — `handleElementTap`/`onDragOver`/`onDragLeave`/`onDrop` moved up to it).
+  // the template — `handleElementTap`/`onSlotDrag` moved up to it).
   pointer-events: none;
 }
 
@@ -1155,7 +1203,7 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
 
 // Manual placement mode (see `dropEnabled`) — outline instead of border so it never shifts layout.
 // Only the EMPTY slot gets this baseline "you can drop here" outline — an already-filled photo can
-// still be dropped onto (replacing it, see `onDrop`), but showing the same dashed outline on it at
+// still be dropped onto (replacing it, see `onSlotDrag`), but showing the same dashed outline on it at
 // rest read as "this one's still empty/incomplete" even once a photo was actually placed there.
 // The `--drag-over` highlight below still applies to both while an actual drag is over them, which
 // is feedback enough that a filled slot accepts a drop too, without needing it shown persistently.
@@ -1230,6 +1278,7 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   transition: opacity 150ms ease;
 }
 
+.spread-thumb__cover-actions:has(:focus-visible),
 .spread-thumb__el--active .spread-thumb__photo-actions {
   opacity: 1;
   pointer-events: auto;
@@ -1244,6 +1293,22 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
     opacity: 1;
     pointer-events: auto;
   }
+}
+
+// The scaled inner box grows with wrapped lines. Keep the ring independent of text effects.
+.spread-thumb__el--selected-phrase .spread-thumb__text-inner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  outline: calc(2px * var(--thumb-inverse-scale, 1)) solid $accent-deep;
+  outline-offset: calc(1px * var(--thumb-inverse-scale, 1));
+  box-shadow: 0 0 0 calc(3px * var(--thumb-inverse-scale, 1)) $white;
+}
+
+// Keep the unscaled wrapper from intercepting clicks on the next caption.
+.spread-thumb__el--actionable .spread-thumb__text {
+  height: 100%;
 }
 
 .spread-thumb__text {
@@ -1475,6 +1540,19 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   40% {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+.spread-thumb__cover-actions .spread-thumb__photo-action-btn {
+  box-shadow: 0 1px 5px rgba($black, 0.22);
+  @include mobile-only {
+    width: 20px;
+    height: 20px;
+    :deep(.v-icon) {
+      font-size: 12px !important;
+      width: 12px !important;
+      height: 12px !important;
+    }
   }
 }
 </style>

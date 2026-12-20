@@ -7,8 +7,16 @@ import type { OrderStatus } from '../constants/order-status.constants'
 
 export type PlaceholderValueType = 'TEXT' | 'PHOTO' | 'DATE'
 
+export type CoverVariant = 'primary' | 'light' | 'dark' | 'custom'
+export type CoverChoice = { color: string; variant: CoverVariant }
+export type CoverChoices = Record<string, CoverChoice>
+
 export interface PlaceholderJsonValue {
+  coverChoices?: CoverChoices
   url?: string
+  coverTextColor?: string
+  coverPhraseColors?: Record<string, string>
+  coverAutoColors?: Record<string, string>
   cropX?: number
   cropY?: number
   imageScale?: number

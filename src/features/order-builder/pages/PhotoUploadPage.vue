@@ -102,7 +102,8 @@
             :pending-element-ids="EMPTY_ELEMENT_IDS"
             drop-enabled
             show-structure-controls
-            :show-view-toggle="isTablet"
+            show-cover-color-button
+            show-view-toggle
             :hide-nav="isMobileViewport || isTablet"
             :fit-height="isMobileViewport || isTablet"
             :zoom-enabled="true"
@@ -141,18 +142,6 @@
               </button>
             </template>
           </QuestionnaireBook>
-
-          <!-- Outside the book: the toolbar copy sits under the enlarged page and gets clipped
-               by this card. Same icon as the review step's nav toggle. -->
-          <button
-            v-if="isMobileViewport"
-            type="button"
-            class="photo-upload-page__view-toggle"
-            :aria-label="isSpreadView ? 'Показать постранично' : 'Показать разворотом'"
-            @click="bookRef?.toggleViewFormat()"
-          >
-            <v-icon size="16">{{ isSpreadView ? 'mdi-book-open-page-variant-outline' : 'mdi-book-open-outline' }}</v-icon>
-          </button>
         </div>
 
         <main class="photo-upload-page__main">
@@ -1393,35 +1382,6 @@ onBeforeUnmount(() => {
       width: 100%;
       height: 100%;
       max-height: 100%;
-    }
-  }
-}
-
-// Sits on the card itself, above the enlarged spread. The book's own toolbar toggle is clipped
-// once the frame fills this fixed-height card, so the photo step draws the same icon here.
-.photo-upload-page__view-toggle {
-  display: none;
-
-  @include mobile-only {
-    position: absolute;
-    z-index: 6;
-    bottom: $spacing-3;
-    left: calc(50% + 58px);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border: 1px solid $accent;
-    border-radius: 50%;
-    background: $white;
-    color: $accent-deep;
-    cursor: pointer;
-
-    :deep(.v-icon) {
-      width: 14px !important;
-      height: 14px !important;
-      font-size: 14px !important;
     }
   }
 }

@@ -18,6 +18,8 @@ export function toPlaceholderInputs(values: PlaceholderValue[]): PlaceholderInpu
     const textValue = value.textValue?.trim() || undefined
     const jsonValue = jsonWithContent(value.jsonValue)
     if (value.valueType === 'PHOTO') {
+      // The server recreates these from answers. A direct write would mark them OVERRIDDEN.
+      if (value.source === 'AUTO') continue
       const url = jsonValue?.url?.trim()
       if (!url) {
         continue
