@@ -1845,7 +1845,10 @@ function handleTransformEnd(event: Konva.KonvaEventObject<Event>): void {
       ? bakedText.position
       : (resizedBox?.position ?? readLogicalTopLeftFromOuter(outer))
 
-    if (store.snapToGridEnabled && !isTextRotation) {
+    // Snapping the origin after resizing translates the fixed edge, on both axes
+    // for rotated photos. Keep the transformer's center and size together.
+    const resizedPhoto = resizedBox !== null && isPhotoPlaceholderElement(props.element)
+    if (store.snapToGridEnabled && !isTextRotation && !resizedPhoto) {
       topLeft = {
         x: store.snapCoordinate(topLeft.x),
         y: store.snapCoordinate(topLeft.y),
@@ -1894,10 +1897,10 @@ function handleTransformEnd(event: Konva.KonvaEventObject<Event>): void {
       store.updateElement(props.element.id, {
         position: topLeft,
         size,
-        rotation: Math.round(inner.rotation()),
+        rotation: resizedPhoto ? props.element.rotation : Math.round(inner.rotation()),
       })
 
-      if (isPhotoPlaceholderElement(props.element) && resizedBox) {
+      if (resizedPhoto) {
         store.resetPhotoCropOnResize(props.element.id)
       }
     }
