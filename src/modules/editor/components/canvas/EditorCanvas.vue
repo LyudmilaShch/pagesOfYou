@@ -1335,8 +1335,14 @@ function visibleTextSelectionBounds(node: Konva.Group, element: PageElement): Se
 
 /** A rotated bitmap can extend beyond its clipped frame. */
 function visiblePhotoSelectionBounds(element: PageElement): SelectionOutlineRect | null {
-  if (element.type !== 'photo-placeholder' || Math.abs(element.imageRotation ?? 0) <= 0.001) {
+  if (element.type !== 'photo-placeholder') {
     return null
+  }
+
+  // Konva otherwise scales the placeholder stroke and hint along with the frame.
+  // On release those decorations return to their original thickness.
+  if (Math.abs(element.imageRotation ?? 0) <= 0.001) {
+    return { x: 0, y: 0, width: element.size.width, height: element.size.height }
   }
 
   const box = getPhotoRenderBox(element.frame, element.size.width, element.size.height)

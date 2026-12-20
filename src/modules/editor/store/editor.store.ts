@@ -152,6 +152,7 @@ export type ElementPatch = {
 } & Record<string, unknown>
 
 export interface UpdateElementOptions {
+  preservePhotoGeometry?: boolean
   live?: boolean
   /** Skips the automatic text re-measure/re-wrap this patch would otherwise trigger — for callers
    * that already know they'll request it again shortly (e.g. once per animation tick during a
@@ -2619,18 +2620,19 @@ export const useEditorStore = defineStore('editor', () => {
     const current = location.node
     const nextPosition = patch.position ? { ...current.position, ...patch.position } : current.position
     const nextSize = patch.size ? { ...current.size, ...patch.size } : current.size
+    // Rounding the origin and dimensions independently moves the opposite edge,
+    // particularly when the frame is rotated.
+    const coordinate = options?.preservePhotoGeometry && current.type === 'photo-placeholder'
+      ? (value: number) => value
+      : Math.round
     location.siblings[location.index] = {
       ...current,
       ...patch,
-      // Position and size are always whole pixels — drag/resize (from Konva's fractional pointer
-      // coordinates) is the main source of non-integer values here; manual X/Y/W/H input is
-      // rounded at the field level too, but rounding it again here is harmless and keeps this the
-      // one place that guarantees it regardless of entry point.
       position: patch.position
-        ? { x: Math.round(nextPosition.x), y: Math.round(nextPosition.y) }
+        ? { x: coordinate(nextPosition.x), y: coordinate(nextPosition.y) }
         : current.position,
       size: patch.size
-        ? { width: Math.round(nextSize.width), height: Math.round(nextSize.height) }
+        ? { width: coordinate(nextSize.width), height: coordinate(nextSize.height) }
         : current.size,
     } as PageElement
 
