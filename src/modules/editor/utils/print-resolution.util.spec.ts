@@ -208,6 +208,15 @@ describe('buildPhotoResolutionBadge', () => {
     expect(withoutFrame?.level).toBe('soft')
   })
 
+  it.each([0, Number.NaN])('anchors a full-bleed cover warning after rotation %s', (rotation) => {
+    const badge = buildPhotoResolutionBadge(
+      { ...placement, rotation, position: { x: -80, y: -60 }, size: { width: 800, height: 1000 } },
+      { width: 400, height: 600 },
+      page,
+    )
+    expect(badge).toMatchObject({ cornerX: page.width + 80, cornerY: 60, level: 'poor' })
+  })
+
   it('does not badge a photo that sits entirely off the page', () => {
     const offPage = buildPhotoResolutionBadge(
       { ...placement, position: { x: page.width + 20, y: 40 } },

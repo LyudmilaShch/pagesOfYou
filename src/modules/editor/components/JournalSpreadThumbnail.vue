@@ -60,6 +60,7 @@
             <span
               v-if="badgeFits(badge)"
               class="spread-thumb__resolution"
+              :style="{ left: badge.cornerX * scale + 'px', top: badge.cornerY * scale + 'px' }"
             >
               <PrintResolutionBadge :level="badge.level" :message="badge.message" />
             </span>
@@ -729,7 +730,7 @@ function photoResolutionBadges(leaf: PhotoPlaceholder): PhotoResolutionBadgeMode
   return badge ? [badge] : []
 }
 
-/** An 18px badge on a thumbnail slot smaller than this just covers the photo. */
+/** A 22px badge on a thumbnail slot smaller than this just covers the photo. */
 function badgeFits(badge: PhotoResolutionBadgeModel): boolean {
   return Math.min(badge.slotWidth, badge.slotHeight) * scale.value >= 28
 }
@@ -1267,16 +1268,14 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
 .spread-thumb__resolution {
   position: absolute;
   z-index: 2;
-  top: 6px;
-  right: 6px;
-  left: auto;
+  // Anchor at the visible photo corner, even when the slot extends beyond the cover.
   // Zero box: the quality tooltip's overlay is position:absolute with top and bottom
   // set, and on the mobile book (a transformed layer) that stretches this wrapper
   // to the photo height. The circle then sat at the bottom of that tall box.
   width: 0;
   height: 0;
   overflow: visible;
-  transform: none;
+  transform: translate(-4px, 4px);
   pointer-events: none;
 }
 
@@ -1289,8 +1288,7 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
 
 @include mobile-only {
   .spread-thumb__resolution {
-    top: 2px;
-    right: 2px;
+    transform: translate(-2px, 2px);
   }
 
   .spread-thumb__photo-actions {
@@ -1309,14 +1307,14 @@ function shapeStyle(leaf: ShapeElement): Record<string, string> {
   }
 
   .spread-thumb__resolution :deep(.print-resolution-badge) {
-    width: 9px;
-    height: 9px;
+    width: 12px;
+    height: 12px;
     border-width: 1px;
 
     .v-icon {
-      font-size: 6px !important;
-      width: 6px !important;
-      height: 6px !important;
+      font-size: 8px !important;
+      width: 8px !important;
+      height: 8px !important;
     }
   }
 }

@@ -28,17 +28,18 @@ withDefaults(
     message: string
     iconSize?: number
   }>(),
-  { iconSize: 12 },
+  { iconSize: 15 },
 )
 </script>
 
 <style scoped lang="scss">
 .print-resolution-badge {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   border: 1.5px solid #fff;
   border-radius: 50%;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);

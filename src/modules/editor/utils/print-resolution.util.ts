@@ -206,6 +206,8 @@ export function computePhotoEffectiveDpi(input: {
 }
 
 export interface PhotoResolutionBadge {
+  cornerX: number
+  cornerY: number
   /** Center of the badge, in the element's own coordinate space (page points). */
   x: number
   y: number
@@ -304,7 +306,8 @@ export function buildPhotoResolutionBadge(
   // A rotated element's local axes no longer line up with the page, so the badge stays in the
   // photo window's own top-right. Unrotated placements (the usual case, including full-bleed)
   // slide that corner onto the part of the window that actually survives the trim.
-  const alignedWithPage = page != null && Math.abs(placement.rotation ?? 0) < 0.5
+  // Older templates can yield NaN after composing a missing rotation with the parent frame.
+  const alignedWithPage = page != null && Math.abs(placement.rotation || 0) < 0.5
   const visible = alignedWithPage
     ? intersectPrintRect(pageWindow, page.width, page.height, page.visibleHalf)
     : pageWindow
@@ -317,7 +320,7 @@ export function buildPhotoResolutionBadge(
     return null
   }
 
-  const radius = Math.min(9, visible.width * 0.18, visible.height * 0.18)
+  const radius = Math.min(11, visible.width * 0.18, visible.height * 0.18)
 
   if (radius < 6) {
     return null
@@ -330,6 +333,8 @@ export function buildPhotoResolutionBadge(
   const cornerY = alignedWithPage ? visible.y - placement.position.y : window.y
 
   return {
+    cornerX,
+    cornerY,
     x: cornerX - inset,
     y: cornerY + inset,
     radius,
