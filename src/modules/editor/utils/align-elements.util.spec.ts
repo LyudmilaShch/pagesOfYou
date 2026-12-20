@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PageElement } from '../models'
+import { collectPrintCropViolations } from './print-safe-zone.util'
 import type { TextPlaceholder } from '../models/text-placeholder.model'
 import { getTextInkRect } from './text-measure.util'
 import {
@@ -165,6 +166,28 @@ describe('alignGroupToFrame', () => {
 })
 
 describe('stretchElementToFrame', () => {
+  it.each([0, A4_PAGE_WIDTH])('checks rotated photos after horizontal stretch at x=%i', (x) => {
+    const photo = {
+      ...box('photo', x + 100, 210, 200, 180),
+      type: 'photo-placeholder',
+      rotation: -45,
+    } as PageElement
+    const frame = { x, y: 0, width: A4_PAGE_WIDTH, height: A4_PAGE_HEIGHT }
+    const patch = stretchElementToFrame(photo, frame, 'horizontal')
+    expect(patch).toEqual({ x, width: A4_PAGE_WIDTH })
+    Object.assign(photo.position, { x: patch!.x })
+    Object.assign(photo.size, { width: patch!.width })
+
+    const violations = () =>
+      collectPrintCropViolations([photo], A4_SPREAD_PAGE_WIDTH, A4_SPREAD_PAGE_HEIGHT)
+    expect(violations()).toEqual([])
+    photo.position.x += x === 0 ? 20 : -20
+    expect(violations()).toEqual([photo])
+    photo.position.x = x
+    photo.rotation = 0
+    expect(violations()).toEqual([photo])
+  })
+
   it('meets both horizontal edges of the frame', () => {
     const photo = box('photo', 40, 12, 80, 50)
 

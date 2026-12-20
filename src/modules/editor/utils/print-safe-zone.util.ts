@@ -51,38 +51,16 @@ export interface PrintSafeZoneOverlay {
 export function getElementAxisAlignedBounds(
   element: PrintCropBoundsInput,
 ): ElementAxisAlignedBounds {
-  const { x, y } = element.position
-  const { width, height } = element.size
-  const rotation = element.rotation ?? 0
-
-  if (rotation === 0) {
-    return {
-      left: x,
-      top: y,
-      right: x + width,
-      bottom: y + height,
-    }
-  }
-
-  const rad = (rotation * Math.PI) / 180
-  const cos = Math.cos(rad)
-  const sin = Math.sin(rad)
-
-  const corners = [
-    { x: 0, y: 0 },
-    { x: width, y: 0 },
-    { x: width, y: height },
-    { x: 0, y: height },
-  ].map(({ x: cornerX, y: cornerY }) => ({
-    x: x + cornerX * cos - cornerY * sin,
-    y: y + cornerX * sin + cornerY * cos,
-  }))
-
+  const { position, size } = aabbOfLocalRect(element.position, element.size, element.rotation, {
+    x: 0,
+    y: 0,
+    ...element.size,
+  })
   return {
-    left: Math.min(...corners.map((corner) => corner.x)),
-    top: Math.min(...corners.map((corner) => corner.y)),
-    right: Math.max(...corners.map((corner) => corner.x)),
-    bottom: Math.max(...corners.map((corner) => corner.y)),
+    left: position.x,
+    top: position.y,
+    right: position.x + size.width,
+    bottom: position.y + size.height,
   }
 }
 
