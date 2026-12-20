@@ -47,7 +47,7 @@ export interface OrderCanvasContext {
   ): void
   resetPhotoCropOnResize(elementId: string, options?: { live?: boolean }): void
   registerPhotoImageDimensions(elementId: string, size: { width: number; height: number }): void
-  updateElement(id: string, patch: ElementPatch, options?: { live?: boolean }): void
+  updateElement(id: string, patch: ElementPatch, options?: { live?: boolean; preservePhotoGeometry?: boolean }): void
   recalculateTextElementSize(
     id: string,
     displayText?: string | null,
