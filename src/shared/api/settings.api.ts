@@ -2,6 +2,8 @@ import { http } from '@/shared/api/http'
 import type { BackendResponse } from '@/types/api.types'
 
 export interface PlatformSettings {
+  homeContent?: import('@/data/home.content').HomeContent | null
+  homeFaq?: import('@/data/home.content').HomeFaqItem[] | null
   productionDaysMin: number
   productionDaysMax: number
   /** AI regenerations per day (UTC) for a signed-in customer — "осталось N". 0 switches them off. */

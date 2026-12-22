@@ -8,14 +8,8 @@
 import { PageFlip } from 'page-flip'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
-const MAGAZINE_PAGE_COUNT = 20
 const MAGAZINE_MAX_WIDTH = 900
-
-const magazinePages = Array.from(
-  { length: MAGAZINE_PAGE_COUNT },
-  (_, index) => `/images/girlMagazine/${index + 1}page.png`,
-)
-
+const props=defineProps<{pages:string[]}>()
 const flipbookRootRef = ref<HTMLElement | null>(null)
 const bookContainerRef = ref<HTMLElement | null>(null)
 
@@ -77,7 +71,7 @@ const initPageFlip = () => {
     useMouseEvents: true,
   })
 
-  pageFlip.loadFromImages(magazinePages)
+  pageFlip.loadFromImages(props.pages)
   patchCanvasBackground()
   pageFlip.update()
 }

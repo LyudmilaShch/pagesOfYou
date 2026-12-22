@@ -1,88 +1,168 @@
+<script setup lang="ts">
+import { useHomeContent } from '@/composables/useHomeContent'
+import { formatPrintNotice } from '@/utils/productionDays'
+import CreateJournalButton from './CreateJournalButton.vue'
+import OrderIllustration from './OrderIllustration.vue'
+
+defineProps<{ duration?: string }>()
+const home = useHomeContent()
+</script>
+
 <template>
   <section
     id="how-it-works"
-    ref="sectionRef"
-    class="how-it-works section-md"
-    :class="{ 'is-revealed': isRevealed }"
-    aria-labelledby="how-it-works-title"
+    class="page-container blush"
+    aria-labelledby="order-title"
   >
-    <div class="how-it-works__inner page-container">
-      <div class="content-container">
-        <header class="how-it-works__header mb-12">
-          <p class="text-caption text-secondary mb-3">Процесс</p>
-          <h2 id="how-it-works-title" class="text-h2">Как это работает</h2>
-        </header>
-
-        <ol class="how-it-works__steps">
-          <li
-            v-for="step in steps"
-            :key="step.number"
-            class="how-it-works__step"
-          >
-            <span class="how-it-works__number text-caption">{{ step.number }}</span>
-            <h3 class="how-it-works__step-title text-h4">{{ step.title }}</h3>
-            <p class="how-it-works__step-text text-body text-secondary">{{ step.description }}</p>
-          </li>
-        </ol>
+    <div class="content-container block guide">
+      <h2 id="order-title">{{ home.stepsTitle }}</h2>
+      <ol class="steps" role="list">
+        <li v-for="(step, index) in home.steps" :key="index">
+          <div class="art">
+            <span aria-hidden="true">{{
+              String(index + 1).padStart(2, '0')
+            }}</span>
+            <OrderIllustration
+              v-if="step.illustration"
+              :step="step.illustration"
+            />
+          </div>
+          <h3>{{ step.title }}</h3>
+          <p>{{ step.text }}</p>
+        </li>
+      </ol>
+      <div class="guide-end">
+        <p class="duration">
+          <v-icon aria-hidden="true" size="22">mdi-clock-outline</v-icon>
+          {{
+            duration
+              ? formatPrintNotice(home.printNotice, duration)
+              : 'Срок печати уточните при оформлении заказа.'
+          }}
+        </p>
+        <CreateJournalButton />
       </div>
     </div>
   </section>
 </template>
 
-<script setup lang="ts">
-import { homeSteps } from '@/data/home.content'
-import { useSectionReveal } from '@/composables/useSectionReveal'
-import { ref } from 'vue'
-
-const sectionRef = ref<HTMLElement | null>(null)
-const { isRevealed } = useSectionReveal(sectionRef)
-
-const steps = homeSteps
-</script>
-
-<style scoped lang="scss">
-.how-it-works {
-  @include section-reveal;
-  scroll-margin-top: $header-height;
-  border-top: 1px solid $divider;
-
-  &__steps {
+<style scoped>
+.guide p {
+  margin: 0;
+}
+.guide-end,
+.duration {
+  display: flex;
+  align-items: center;
+}
+.guide-end {
+  justify-content: space-between;
+  gap: 24px;
+}
+.duration {
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-block: 30px;
+  padding-block: 28px;
+  border-block: 1px solid currentColor;
+  --gutter: clamp(18px, 2vw, 34px);
+  gap: 48px calc(2 * var(--gutter));
+}
+li {
+  position: relative;
+}
+li::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 calc(-1 * var(--gutter));
+  border-left: 1px solid #dcc6d0;
+}
+.art {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: clamp(94px, 9vw, 136px);
+  margin-bottom: 20px;
+  font: 500 clamp(52px, 5.1vw, 80px)/1 var(--font-family-display);
+  letter-spacing: -0.07em;
+  color: var(--home-accent);
+}
+.art svg {
+  width: 50%;
+  height: 100%;
+  color: #191519;
+}
+.steps h3 {
+  text-wrap: balance;
+  letter-spacing: -0.025em;
+  margin-bottom: 14px;
+}
+.steps p {
+  font-size: clamp(15px, 1.15vw, 17px);
+  line-height: 1.55;
+  color: #493b42;
+}
+@media (min-width: 1024px) {
+  .steps h3 {
+    max-width: 11em;
+  }
+  li:nth-child(4n + 1)::before {
+    display: none;
+  }
+}
+@media (min-width: 701px) and (max-width: 1023px) {
+  .steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  li:nth-child(odd)::before {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .guide-end {
+    flex-direction: column;
+  }
+  .duration {
+    font-size: 15px;
+  }
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+    margin-block: 24px;
+    padding-block: 0;
+    gap: 0;
+  }
+  li {
     display: grid;
-    gap: $spacing-8;
-
-    @include tablet-portrait {
-      grid-template-columns: repeat(2, 1fr);
-      gap: $spacing-6;
-    }
-
-    @include tablet-landscape {
-      grid-template-columns: repeat(4, 1fr);
-      gap: $spacing-4;
-    }
-
-    @include desktop-up {
-      grid-template-columns: repeat(4, 1fr);
-      gap: $spacing-6;
-    }
+    grid-template-columns: 23% minmax(0, 1fr);
+    column-gap: 5%;
+    padding-block: 24px;
   }
-
-  &__step {
-    padding-top: $spacing-6;
-    border-top: 1px solid $border-default;
+  li + li {
+    border-top: 1px solid #dcc6d0;
   }
-
-  &__number {
-    display: block;
-    margin-bottom: $spacing-4;
-    color: $text-muted;
+  li::before {
+    display: none;
   }
-
-  &__step-title {
-    margin-bottom: $spacing-3;
+  .art {
+    grid-row: 1 / 3;
+    height: auto;
+    margin: 0;
+    flex-direction: column;
+    justify-content: start;
+    gap: 12px;
+    font-size: clamp(34px, 10vw, 52px);
   }
-
-  &__step-text {
-    max-width: 280px;
+  .art svg {
+    width: min(100%, 112px);
+    height: auto;
+  }
+  .steps h3 {
+    margin-bottom: 8px;
   }
 }
 </style>

@@ -20,7 +20,8 @@ export class AdminUploadsService {
       throw new BadRequestException('Файл не передан.');
     }
 
-    const ext = extname(file.originalname).toLowerCase() || '.jpg';
+    const ext =
+      file.mimetype === 'image/png' ? '.png' : file.mimetype === 'image/webp' ? '.webp' : '.jpg';
     const key = `magazine-types/${randomUUID()}${ext}`;
     const url = await this.storage.uploadBuffer(key, file.buffer, file.mimetype);
 

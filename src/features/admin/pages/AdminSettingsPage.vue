@@ -8,8 +8,8 @@
       <v-card variant="outlined" class="settings-page__card">
         <v-card-text class="settings-page__form">
           <p class="settings-page__hint">
-            Диапазон показывается пользователю на странице оформления заказа: «Изготовление
-            журнала занимает N–M рабочих дней после подтверждения заказа».
+            Срок изготовления в рабочих днях показывается при оформлении заказа
+            и подставляется вместо {срок} в блоке «Как заказать» на главной странице.
           </p>
           <v-text-field
             v-model.number="form.productionDaysMin"

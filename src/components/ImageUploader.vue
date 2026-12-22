@@ -7,8 +7,8 @@
       </div>
 
       <div class="img-uploader__preview-meta">
-        <p class="img-uploader__preview-name">{{ pendingFile?.name ?? 'Текущее изображение' }}</p>
-        <p v-if="pendingFile" class="img-uploader__preview-size">
+        <p class="img-uploader__preview-name">{{ showingPrevious ? 'Прежнее изображение сохранено' : pendingFile?.name ?? 'Текущее изображение' }}</p>
+        <p v-if="pendingFile && !showingPrevious" class="img-uploader__preview-size">
           {{ formatBytes(pendingFile.size) }}
         </p>
 
@@ -102,7 +102,7 @@
     <input
       ref="fileInputRef"
       type="file"
-      accept="image/jpeg,image/jpg,image/png,image/webp"
+      accept="image/jpeg,image/jpg,image/png,image/webp,.jfif"
       class="img-uploader__input"
       @change="onFileChange"
     />
@@ -110,7 +110,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { uploadAdminImage } from '@/shared/api/admin/uploads.api'
 import { useErrorMessageModal } from '@/shared/composables/useErrorMessageModal'
 import {
@@ -132,6 +132,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'update:modelValue', url: string | null): void
+  (e: 'uploading', value: boolean): void
 }>()
 
 const { showErrorMessageModal } = useErrorMessageModal()
@@ -148,6 +149,7 @@ const isDragging = ref(false)
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
 const maxUploadSizeLabel = formatMaxImageUploadSizeLabel()
+const showingPrevious = computed(() => !!uploadError.value && !!props.modelValue)
 
 // ── Computed ──────────────────────────────────────────────────────────────────
 
@@ -160,12 +162,21 @@ const displayUrl = computed<string | null>(() => {
   return resolveAssetUrl(props.modelValue)
 })
 
+function clearPreview() {
+  if (localPreviewUrl.value?.startsWith('blob:')) {
+    URL.revokeObjectURL(localPreviewUrl.value)
+  }
+  localPreviewUrl.value = null
+}
+
+onBeforeUnmount(clearPreview)
+
 // When parent resets modelValue to null (new form opened), clear local state
 watch(
   () => props.modelValue,
   (val) => {
     if (!val) {
-      localPreviewUrl.value = null
+      clearPreview()
       pendingFile.value = null
       uploadError.value = null
     }
@@ -195,7 +206,6 @@ function onDrop(event: DragEvent) {
 
 function processFile(file: File) {
   validationError.value = null
-  uploadError.value = null
 
   if (!ALLOWED_TYPES.includes(file.type)) {
     validationError.value = 'Неподдерживаемый формат. Используйте JPG, PNG или WebP.'
@@ -206,6 +216,7 @@ function processFile(file: File) {
     return
   }
 
+  clearPreview()
   pendingFile.value = file
   // Create a local preview immediately for instant feedback
   localPreviewUrl.value = URL.createObjectURL(file)
@@ -215,20 +226,23 @@ function processFile(file: File) {
 
 async function startUpload(file: File) {
   uploading.value = true
+  emit('uploading', true)
   uploadError.value = null
   try {
     const { url } = await uploadAdminImage(file)
     // Replace blob URL with real server URL
-    URL.revokeObjectURL(localPreviewUrl.value ?? '')
-    localPreviewUrl.value = url
+    clearPreview()
+    localPreviewUrl.value = resolveAssetUrl(url)
     emit('update:modelValue', url)
   } catch (err: unknown) {
+    // Keep the existing image until its replacement has uploaded successfully.
+    if (props.modelValue) clearPreview()
     const msg = getUploadErrorMessage(err)
     uploadError.value = msg
     showErrorMessageModal(msg, 'Не удалось загрузить изображение')
-    // Keep the local blob preview so user sees what they tried to upload
   } finally {
     uploading.value = false
+    emit('uploading', false)
   }
 }
 
@@ -238,10 +252,7 @@ function retryUpload() {
 }
 
 function removeImage() {
-  if (localPreviewUrl.value?.startsWith('blob:')) {
-    URL.revokeObjectURL(localPreviewUrl.value)
-  }
-  localPreviewUrl.value = null
+  clearPreview()
   pendingFile.value = null
   uploadError.value = null
   validationError.value = null

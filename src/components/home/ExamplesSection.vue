@@ -1,151 +1,204 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import MagazineModal from '@/components/magazine/MagazineModal.vue'
+import { useMagazineModal } from '@/composables/useMagazineModal'
+import { useHomeContent, homeImage } from '@/composables/useHomeContent'
+import { useSectionReveal } from '@/composables/useSectionReveal'
+import { galleryColumns, type GalleryCard } from '@/data/home.gallery'
+
+const home = useHomeContent()
+const sectionRef = ref<HTMLElement | null>(null)
+const { isRevealed } = useSectionReveal(sectionRef)
+const { isOpen, magazine, open } = useMagazineModal()
+const columns = computed(() => galleryColumns(home.value))
+const selected = ref<GalleryCard>()
+const slide = ref(0)
+const pages = ref<string[]>([])
+function preview() {
+  const examples = home.value.samples
+  const journal = examples.find((item) => item.pages.length >= 2) ?? examples[0]
+  if (journal) show({ ...journal, photoIndex: 0 })
+}
+function show(card: GalleryCard) {
+  if (card.pages.length >= 2) {
+    pages.value = card.pages.map(homeImage)
+    open({ recipient: card.title, occasion: card.occasion })
+  } else {
+    slide.value = card.photoIndex
+    selected.value = card
+  }
+}
+</script>
 <template>
+  <section class="page-container">
+    <div class="content-container block feature">
+      <div>
+        <h2>{{ home.previewTitle }}</h2>
+        <p>{{ home.previewText }}</p>
+        <v-btn size="large" color="primary" @click="preview"
+          >{{ home.previewButton }}<v-icon end>mdi-arrow-right</v-icon></v-btn
+        >
+      </div>
+      <button
+        type="button"
+        class="spread"
+        :aria-label="home.previewButton"
+        @click="preview"
+      >
+        <span aria-hidden="true">ВАУ!</span
+        ><img loading="lazy" :src="homeImage(home.previewImage)" alt="" />
+      </button>
+    </div>
+  </section>
   <section
     id="examples"
     ref="sectionRef"
-    class="examples section-md"
-    :class="{ 'is-revealed': isRevealed }"
+    class="examples block blush"
     aria-labelledby="examples-title"
   >
-    <div class="examples__inner page-container">
+    <div
+      class="examples__inner page-container"
+      :class="{ 'is-revealed': isRevealed }"
+    >
       <div class="content-container">
         <header class="examples__intro mb-12">
-          <h2 id="examples-title" class="text-h2 mb-4">Примеры журналов</h2>
+          <h2 id="examples-title" class="text-h2 mb-4">
+            {{ home.galleryTitle }}
+          </h2>
           <p class="examples__subtitle text-body-lg text-secondary">
-            Каждый журнал создаётся индивидуально из ваших фотографий, историй и воспоминаний.
+            {{ home.galleryText }}
           </p>
         </header>
-      </div>
-
-      <div class="examples__gallery-wrap">
-        <div
-          class="examples__gallery-frame"
-          role="list"
-          aria-label="Галерея примеров журналов"
-        >
+        <div class="examples__gallery-frame">
           <div
-            v-for="column in galleryColumns"
-            :key="column.id"
+            v-for="(column, index) in columns"
+            :key="index"
             class="examples__column"
-            :style="getColumnStyle(column)"
-            role="presentation"
+            :style="{ '--col-top': column.top, '--col-bottom': column.bottom }"
           >
-            <article
-              v-for="(slot, index) in column.slots"
-              :key="`${column.id}-${index}`"
+            <button
+              v-for="(card, j) in column.cards"
+              :key="j"
+              type="button"
               class="examples__card"
-              role="listitem"
-              tabindex="0"
-              :aria-label="slot.example.title"
-              @click="handleCardClick(slot.image)"
-              @keydown.enter="handleCardClick(slot.image)"
-              @keydown.space.prevent="handleCardClick(slot.image)"
+              @click="show(card)"
             >
-              <div class="examples__cover">
-                <div
-                  class="examples__cover-image"
-                  :style="getCoverImageStyle(slot.image)"
-                  aria-hidden="true"
-                />
-                <div class="examples__cover-overlay">
-                  <div class="examples__cover-content">
-                    <h3 class="examples__cover-title">{{ slot.example.title }}</h3>
-                    <p class="examples__cover-caption">{{ slot.example.category }}</p>
-                  </div>
-                </div>
-              </div>
-            </article>
+              <img
+                class="examples__cover-image"
+                :src="homeImage(card.images[card.photoIndex]!)"
+                alt=""
+                loading="lazy"
+              />
+              <span class="examples__cover-overlay">
+                <span class="examples__cover-content">
+                  <span class="examples__cover-title d-block">{{
+                    card.title
+                  }}</span>
+                  <span class="examples__cover-caption d-block"
+                    >{{
+                      card.pages.length >= 2 ? home.bookLabel : 'Смотреть фото'
+                    }}
+                    ↗</span
+                  >
+                </span>
+              </span>
+            </button>
           </div>
         </div>
       </div>
     </div>
-
-    <MagazineModal v-model="isMagazineOpen" :magazine="magazine" />
+    <MagazineModal v-model="isOpen" :magazine="magazine" :pages="pages" />
+    <v-dialog
+      :model-value="!!selected"
+      max-width="800"
+      aria-label="Фотографии журнала"
+      @update:model-value="selected = undefined"
+    >
+      <v-card v-if="selected"
+        ><v-toolbar :title="selected.title"
+          ><v-btn
+            icon="mdi-close"
+            aria-label="Закрыть"
+            @click="selected = undefined"
+        /></v-toolbar>
+        <v-card-text class="pa-0"
+          ><v-carousel
+            v-model="slide"
+            height="65vh"
+            :show-arrows="selected.images.length > 1"
+            :hide-delimiters="selected.images.length === 1"
+          >
+            <v-carousel-item
+              v-for="(photo, i) in selected.images"
+              :key="i"
+              :src="homeImage(photo)"
+              :alt="selected.title"
+            /> </v-carousel></v-card-text
+      ></v-card>
+    </v-dialog>
   </section>
 </template>
-
-<script setup lang="ts">
-import MagazineModal from '@/components/magazine/MagazineModal.vue'
-import { useMagazineModal } from '@/composables/useMagazineModal'
-import {
-  homeExamples,
-  homeGalleryColumns,
-  type HomeExample,
-} from '@/data/home.content'
-import { useSectionReveal } from '@/composables/useSectionReveal'
-import { computed, ref } from 'vue'
-
-const GIRL_MAGAZINE_IMAGE = '/images/examples/girl.jpg'
-
-interface ResolvedGallerySlot {
-  image: string
-  example: HomeExample
+<style scoped lang="scss">
+.feature {
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  align-items: center;
+  gap: 4%;
 }
-
-interface ResolvedGalleryColumn {
-  id: string
-  topRatio: number
-  bottomRatio: number
-  slots: [ResolvedGallerySlot, ResolvedGallerySlot]
+.feature h2 {
+  text-wrap: initial;
+  font-weight: 500;
+  font-size: clamp(25px, 2.75vw, 42px);
+  line-height: 1.15;
 }
-
-const sectionRef = ref<HTMLElement | null>(null)
-const { isRevealed } = useSectionReveal(sectionRef)
-const { isOpen: isMagazineOpen, magazine, open: openMagazine } = useMagazineModal()
-
-const examplesById = new Map(homeExamples.map((example) => [example.id, example]))
-
-const galleryColumns = computed<ResolvedGalleryColumn[]>(() =>
-  homeGalleryColumns.map((column) => ({
-    ...column,
-    slots: column.slots.map((slot) => ({
-      image: slot.image,
-      example: examplesById.get(slot.exampleId) ?? homeExamples[0],
-    })) as [ResolvedGallerySlot, ResolvedGallerySlot],
-  })),
-)
-
-const getColumnStyle = (column: ResolvedGalleryColumn) => ({
-  '--col-top': column.topRatio,
-  '--col-bottom': column.bottomRatio,
-})
-
-const getCoverImageStyle = (image: string) => ({
-  backgroundImage: `url('${image}')`,
-})
-
-const handleCardClick = (image: string) => {
-  if (image === GIRL_MAGAZINE_IMAGE) {
-    openMagazine()
+.feature p {
+  margin: 20px 0 26px;
+  max-width: 32ch;
+}
+.spread {
+  position: relative;
+  padding: 15% 0 0 9%;
+}
+.spread span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font: 800 italic min(12vw, 180px)/1 var(--font-family-display);
+  letter-spacing: -0.045em;
+  color: var(--home-accent);
+  transform: rotate(-9deg);
+}
+.spread:after {
+  content: '✦';
+  position: absolute;
+  right: 2%;
+  top: -6%;
+  color: var(--home-accent);
+  font-size: min(7vw, 90px);
+}
+.spread img {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.5;
+  object-fit: contain;
+  transform: rotate(-4deg);
+}
+@media (max-width: 760px) {
+  .feature {
+    grid-template-columns: 100%;
+    gap: 26px;
+  }
+  .spread span {
+    font-size: 18vw;
   }
 }
-</script>
-
-<style scoped lang="scss">
 .examples {
-  @include section-reveal;
   scroll-margin-top: $header-height;
   position: relative;
   overflow: hidden;
-  background-color: $bg-secondary;
-  border-block: 1px solid $divider;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0.35;
-    background-image:
-      repeating-linear-gradient(
-        90deg,
-        transparent,
-        transparent 119px,
-        rgba($black, 0.04) 119px,
-        rgba($black, 0.04) 120px
-      );
-  }
 
   &__inner {
+    @include section-reveal;
     position: relative;
     z-index: 1;
   }
@@ -156,22 +209,6 @@ const handleCardClick = (image: string) => {
 
   &__subtitle {
     max-width: 520px;
-  }
-
-  &__gallery-wrap {
-    padding-inline: $container-padding-mobile;
-
-    @include tablet-up {
-      padding-inline: $container-padding-tablet;
-    }
-
-    @include desktop-up {
-      padding-inline: $container-padding-desktop;
-    }
-
-    @include wide-up {
-      padding-inline: $container-padding-wide;
-    }
   }
 
   &__gallery-frame {
@@ -189,17 +226,10 @@ const handleCardClick = (image: string) => {
 
     @include desktop-up {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: $spacing-3;
-      max-width: $container-max-width-desktop;
-      margin-inline: auto;
       overflow: visible;
       scroll-snap-type: none;
-    }
-
-    @include wide-up {
-      max-width: $container-max-width-wide;
-      gap: $spacing-3;
     }
   }
 
@@ -233,6 +263,7 @@ const handleCardClick = (image: string) => {
     flex: var(--col-top, 1) 1 0;
     min-height: 0;
     cursor: pointer;
+    text-align: left;
     overflow: hidden;
     border-radius: $radius-md;
     outline: none;
@@ -258,9 +289,10 @@ const handleCardClick = (image: string) => {
     position: absolute;
     inset: 0;
     background-color: $bg-tertiary;
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+
     transition: transform 500ms $ease-out-editorial;
   }
 
@@ -280,6 +312,7 @@ const handleCardClick = (image: string) => {
   }
 
   &__cover-content {
+    min-width: 0;
     width: 100%;
     opacity: 0;
     transform: translateY(8px);
@@ -316,7 +349,7 @@ const handleCardClick = (image: string) => {
       }
 
       .examples__cover-overlay {
-        background-color: rgba($black, 0.4);
+        background-color: rgba($black, 0.52);
       }
 
       .examples__cover-content {
@@ -328,7 +361,7 @@ const handleCardClick = (image: string) => {
 
   @include touch {
     .examples__cover-overlay {
-      background-color: rgba($black, 0.4);
+      background-color: rgba($black, 0.52);
     }
 
     .examples__cover-content {
@@ -339,7 +372,7 @@ const handleCardClick = (image: string) => {
 
   &__card:focus-within {
     .examples__cover-overlay {
-      background-color: rgba($black, 0.4);
+      background-color: rgba($black, 0.52);
     }
 
     .examples__cover-content {

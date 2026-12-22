@@ -9,7 +9,12 @@
     <div class="header__inner page-container">
       <div class="content-container header__bar">
         <RouterLink to="/" class="header__logo text-h4" @click="closeMenu">
-          Вау, ми!
+          <img
+            src="/images/logo3.svg"
+            height="47"
+            width="152"
+            alt="Вау, ми!"
+          />
         </RouterLink>
 
         <nav class="header__nav" aria-label="Основная навигация">
@@ -52,7 +57,11 @@
             :to="{ name: 'account' }"
             aria-label="Личный кабинет"
           >
-            <v-icon icon="mdi-account-circle-outline" size="28" color="primary" />
+            <v-icon
+              icon="mdi-account-circle-outline"
+              size="28"
+              color="primary"
+            />
           </v-btn>
 
           <button
@@ -142,12 +151,17 @@ interface NavLink {
   hash: string
 }
 
-const navLinks: NavLink[] = [
-  { label: 'Как это работает', hash: '#how-it-works' },
+import { useHomeContent, useHomeSettings } from '@/composables/useHomeContent'
+const home = useHomeContent()
+const settings = useHomeSettings()
+const navLinks = computed<NavLink[]>(() => !settings.value ? [] : [
+  { label: 'Как заказать', hash: '#how-it-works' },
   { label: 'Примеры', hash: '#examples' },
-  { label: 'Отзывы', hash: '#reviews' },
-  { label: 'FAQ', hash: '#faq' },
-]
+  { label: 'Стоимость', hash: '#price' },
+  ...(home.value.reviews.length ? [{ label: 'Отзывы', hash: '#reviews' }] : []),
+  { label: 'Вопросы', hash: '#faq' },
+  { label: 'Контакты', hash: '#contacts' },
+])
 
 const route = useRoute()
 const router = useRouter()
@@ -222,18 +236,27 @@ onUnmounted(() => {
     box-shadow: $shadow-xs;
 
     &::before {
-      background: rgba($black, 0.12);
+      background: $bg-primary;
     }
   }
 
-  &--home:not(.header--scrolled)::before {
-    background: rgba($black, 0.06);
+  &--home::before {
+    background: var(--home-background);
+  }
+  &__logo img {
+    display: block;
+    width: clamp(116px, 12vw, 152px);
+    height: auto;
   }
 
-  &:not(.header--home)::before {
-    background: $bg-primary;
+  @media (max-width: 1150px) {
+    &.header .header__nav {
+      display: none;
+    }
+    &.header .header__burger {
+      display: flex;
+    }
   }
-
   &__inner {
     position: relative;
     z-index: 1;

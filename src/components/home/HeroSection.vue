@@ -1,148 +1,133 @@
+<script setup lang="ts">
+import { useHomeContent, homeImage } from '@/composables/useHomeContent'
+import CreateJournalButton from './CreateJournalButton.vue'
+const home = useHomeContent()
+</script>
 <template>
-  <section class="hero section-lg" aria-labelledby="hero-title">
-    <div class="hero__overlay" aria-hidden="true" />
-
-    <div class="hero__inner page-container">
-      <div class="content-container hero__grid">
-        <div class="hero__content">
-          <p class="hero__eyebrow text-caption text-secondary animate-fade-in">
-            Персональные издания
-          </p>
-
-          <h1 id="hero-title" class="hero__title text-h1 animate-fade-in-up">
-            Журнал, главным героем которого станет близкий вам человек
-          </h1>
-
-          <p class="hero__subtitle text-body-lg text-secondary animate-fade-in-up">
-            Сохраните важные воспоминания в красивом печатном журнале — уникальном подарке,
-            который будут с теплом пересматривать спустя годы
-          </p>
-
-          <div class="hero__actions animate-fade-in-up">
-            <v-btn
-              color="primary"
-              size="large"
-              class="hero__btn text-button"
-              :to="{ name: 'create-order' }"
-            >
-              Создать журнал
-            </v-btn>
-            <v-btn
-              variant="outlined"
-              color="primary"
-              size="large"
-              class="hero__btn hero__btn--secondary text-button"
-              :to="{ path: '/', hash: '#examples' }"
-            >
-              Посмотреть примеры
-            </v-btn>
-          </div>
-        </div>
-      </div>
+  <section class="hero content-container">
+    <RouterLink to="/#examples" class="aside" :aria-label="home.browse">
+      {{ home.kicker }}
+      <svg
+        width="84"
+        height="28"
+        viewBox="0 0 84 28"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <path d="M0 14h80M69 3l11 11-11 11" />
+      </svg>
+    </RouterLink>
+    <img
+      class="product"
+      :src="homeImage(home.heroImage)"
+      :alt="home.heroAlt"
+      fetchpriority="high"
+    />
+    <div class="pitch">
+      <h1>{{ home.title }} {{ home.accent }}</h1>
+      <p>{{ home.intro }}</p>
+      <CreateJournalButton />
+      <small>{{ home.highlight }}</small>
     </div>
   </section>
 </template>
-
-<script setup lang="ts"></script>
-
-<style scoped lang="scss">
+<style scoped>
 .hero {
-  position: relative;
-  isolation: isolate;
-  min-height: 100vh;
-  display: flex;
+  min-height: calc(100vh - var(--home-header-height));
+  min-height: calc(100dvh - var(--home-header-height));
+  align-content: center;
+  display: grid;
+  grid-template-columns: 13% 53% 32%;
   align-items: center;
-  padding-top: calc(#{$header-height} + #{$spacing-8});
-  padding-bottom: $spacing-12;
-  background-color: $bg-primary;
-  background-image: url('/images/hero-bg.jpeg');
-  background-size: cover;
-  background-position: 72% center;
-  background-repeat: no-repeat;
-
-  @include tablet-up {
-    padding-top: calc(#{$header-height} + #{$spacing-12});
-    padding-bottom: $spacing-16;
-    background-position: 78% center;
+  justify-content: space-between;
+  padding-block: 0 18px;
+}
+.product {
+  width: 100%;
+  height: min(52vw, 790px, calc(100dvh - var(--home-header-height) - 36px));
+  object-fit: contain;
+  min-width: 0;
+}
+.aside {
+  align-self: center;
+  margin-top: 85%;
+  text-decoration: none;
+  color: inherit;
+  text-transform: uppercase;
+  font-weight: 600;
+  line-height: 1.35;
+  font-size: clamp(12px, 1.24vw, 17px);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.aside svg {
+  display: block;
+  margin-top: 10px;
+  color: var(--home-accent);
+}
+.pitch h1 {
+  font-size: clamp(32px, 4vw, 60px);
+  line-height: 1.08;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  text-wrap: initial;
+}
+.pitch p {
+  font-size: clamp(16px, 1.45vw, 21px);
+  line-height: 1.4;
+  max-width: 35ch;
+  margin: 22px 0 30px;
+}
+small {
+  display: block;
+  font-size: clamp(13px, 1.13vw, 17px);
+  margin-top: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 960px) {
+  .hero {
+    grid-template-columns: 54% 43%;
   }
-
-  @include mobile-only {
-    background-position: 80% center;
-  }
-
-  &__overlay {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    background: linear-gradient(
-      90deg,
-      rgba($bg-primary, 0.94) 0%,
-      rgba($bg-primary, 0.82) 38%,
-      rgba($bg-primary, 0.35) 62%,
-      rgba($bg-primary, 0.08) 100%
-    );
-    pointer-events: none;
-  }
-
-  &__inner {
-    position: relative;
-    z-index: 1;
-    width: 100%;
-  }
-
-  &__grid {
-    display: grid;
-    align-items: center;
-
-    @include desktop-up {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-
-  &__content {
-    max-width: 560px;
-  }
-
-  &__eyebrow {
-    margin-bottom: $spacing-4;
-    animation-delay: 0ms;
-  }
-
-  &__title {
-    margin-bottom: $spacing-6;
-    animation-delay: 80ms;
-  }
-
-  &__subtitle {
-    margin-bottom: $spacing-8;
-    max-width: 560px;
-    animation-delay: 160ms;
-  }
-
-  &__actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-3;
-    animation-delay: 240ms;
-  }
-
-  &__btn {
-    min-width: 180px;
-    letter-spacing: $letter-spacing-button;
-
-    @include touch-from-tablet {
-      min-height: 44px;
-    }
-
-    &--secondary {
-      border-color: $border-default !important;
-      background-color: transparent !important;
-    }
+  .aside {
+    display: none;
   }
 }
-
-.animate-fade-in,
-.animate-fade-in-up {
-  animation-duration: 280ms;
+@media (max-width: 700px) {
+  .hero {
+    grid-template-columns: 100%;
+    text-align: center;
+    padding-bottom: 36px;
+  }
+  .product {
+    height: min(94vw, 44dvh, 470px);
+    margin-block: 10px 18px;
+  }
+  .pitch h1 {
+    font-size: clamp(27px, 7.7vw, 40px);
+    white-space: normal;
+    text-wrap: balance;
+  }
+  .pitch p {
+    margin: 14px auto 20px;
+  }
+  small {
+    margin-top: 10px;
+  }
+}
+@media (max-width: 700px) and (max-height: 720px) {
+  .hero {
+    padding-bottom: 16px;
+  }
+  .product {
+    height: clamp(120px, 100dvh - 370px, 42dvh);
+    margin-block: 6px 10px;
+  }
+  .pitch p {
+    margin: 10px auto 14px;
+    font-size: 15px;
+  }
 }
 </style>
