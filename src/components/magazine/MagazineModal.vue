@@ -9,7 +9,7 @@
       <header class="magazine-modal__header">
         <p class="magazine-modal__eyebrow">Пример работы</p>
         <h2 :id="titleId" class="magazine-modal__title text-h3">{{ magazine.recipient }}</h2>
-        <p class="magazine-modal__occasion text-body">{{ magazine.occasion }}</p>
+        <p v-if="magazine.occasion" class="magazine-modal__occasion text-body">{{ magazine.occasion }}</p>
       </header>
 
       <Transition name="magazine-hint">
@@ -30,7 +30,7 @@
       </Transition>
 
       <div class="magazine-modal__flipbook">
-        <MagazineFlipbook />
+        <MagazineFlipbook :pages="pages" />
       </div>
     </div>
   </BaseModal>
@@ -45,6 +45,7 @@ import { useId } from 'vue'
 
 const props = defineProps<{
   modelValue: boolean
+  pages:string[]
   magazine: MagazineData
 }>()
 

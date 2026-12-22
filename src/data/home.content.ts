@@ -1,43 +1,7 @@
-export interface HomeStep {
-  number: string
-  title: string
-  description: string
-}
-
-export interface HomeExample {
-  id: string
-  title: string
-  category: string
-  cover: 'friend' | 'partner' | 'love-story' | 'mom' | 'parents'
-  image?: string
-  images?: string[]
-  featured?: boolean
-}
-
-export interface HomeGallerySlot {
-  exampleId: HomeExample['id']
-  image: string
-}
-
-export interface HomeGalleryColumn {
-  id: string
-  topRatio: number
-  bottomRatio: number
-  slots: [HomeGallerySlot, HomeGallerySlot]
-}
-
-export interface HomeBenefit {
-  icon: string
-  title: string
-  description: string
-}
-
 export interface HomeReview {
-  id: string
   name: string
   role: string
   text: string
-  initials: string
 }
 
 export interface HomeFaqItem {
@@ -45,204 +9,211 @@ export interface HomeFaqItem {
   answer: string
 }
 
-export const homeSteps: HomeStep[] = [
-  {
-    number: '01',
-    title: 'Формат и наполнение',
-    description: 'Определитесь с количеством страниц и тематическими блоками, которые войдут в журнал.',
-  },
-  {
-    number: '02',
-    title: 'Поделитесь материалами',
-    description: 'Отправьте фотографии, истории, воспоминания, цитаты и пожелания — всё, что должно войти в будущий журнал.',
-  },
-  {
-    number: '03',
-    title: 'Согласуйте макет',
-    description: 'Мы создадим индивидуальный дизайн журнала и отправим вам макет на проверку. Вы сможете внести правки и утвердить финальную версию перед печатью.',
-  },
-  {
-    number: '04',
-    title: 'Получите журнал',
-    description: 'После согласования мы напечатаем журнал, бережно упакуем его и отправим в любой город или передадим лично.',
-  },
-]
-
-export const homeExamples: HomeExample[] = [
-  {
-    id: 'love-story',
-    title: 'История любви',
-    category: 'Love Story',
-    cover: 'love-story',
-    image: '/images/examples/love.jpg',
-    images: ['/images/examples/love.jpg'],
-  },
-  {
-    id: 'partner',
-    title: 'Журнал парню/мужу',
-    category: 'Любовь',
-    cover: 'partner',
-    image: '/images/examples/mush.jpg',
-    images: [
-      '/images/examples/mush.jpg',
-      '/images/examples/mish2.jpg',
-      '/images/examples/mush3.jpg',
-    ],
-  },
-  {
-    id: 'friend',
-    title: 'Журнал подруге',
-    category: 'Дружба',
-    cover: 'friend',
-    image: '/images/examples/girl.jpg',
-    images: [
-      '/images/examples/girl.jpg',
-      '/images/examples/girl2.jpg',
-      '/images/examples/girl3.jpg',
-    ],
-    featured: true,
-  },
-  {
-    id: 'mom',
-    title: 'Журнал маме',
-    category: 'Семья',
-    cover: 'mom',
-    image: '/images/examples/mother.jpg',
-    images: ['/images/examples/mother.jpg', '/images/examples/mother2.jpg'],
-  },
-  {
-    id: 'parents',
-    title: 'Журнал родителям',
-    category: 'Семейная история',
-    cover: 'parents',
-    image: '/images/examples/family.jpg',
-    images: ['/images/examples/family.jpg'],
-  },
-]
-
-export const homeGalleryColumns: HomeGalleryColumn[] = [
-  {
-    id: 'col-partner',
-    topRatio: 2,
-    bottomRatio: 1,
-    slots: [
-      { exampleId: 'partner', image: '/images/examples/mush.jpg' },
-      { exampleId: 'love-story', image: '/images/examples/love.jpg' },
-    ],
-  },
-  {
-    id: 'col-friend',
-    topRatio: 9,
-    bottomRatio: 11,
-    slots: [
-      { exampleId: 'friend', image: '/images/examples/girl2.jpg' },
-      { exampleId: 'mom', image: '/images/examples/mother.jpg' },
-    ],
-  },
-  {
-    id: 'col-love',
-    topRatio: 3,
-    bottomRatio: 2,
-    slots: [
-      { exampleId: 'friend', image: '/images/examples/girl.jpg' },
-      { exampleId: 'partner', image: '/images/examples/mush3.jpg' },
-    ],
-  },
-  {
-    id: 'col-mom',
-    topRatio: 9,
-    bottomRatio: 11,
-    slots: [
-      { exampleId: 'partner', image: '/images/examples/mush2.jpg' },
-      { exampleId: 'mom', image: '/images/examples/mother2.jpg' },
-    ],
-  },
-  {
-    id: 'col-parents',
-    topRatio: 7,
-    bottomRatio: 13,
-    slots: [
-      { exampleId: 'parents', image: '/images/examples/family.jpg' },
-      { exampleId: 'friend', image: '/images/examples/girl3.jpg' },
-    ],
-  },
-]
-
-export const homeBenefits: HomeBenefit[] = [
-  {
-    icon: 'mdi-palette-outline',
-    title: 'Премиальный дизайн',
-    description: 'Редакционная верстка, продуманная типографика и спокойная цветовая палитра — как в настоящем журнале.',
-  },
-  {
-    icon: 'mdi-printer-outline',
-    title: 'Высокое качество печати',
-    description: 'Плотная бумага, точная цветопередача и аккуратная обложка, приятная на ощупь.',
-  },
-  {
-    icon: 'mdi-clock-outline',
-    title: 'Простой процесс создания',
-    description: 'Понятный формат сборки журнала позволяет легко подготовить материалы без навыков дизайна.',
-  },
-  {
-    icon: 'mdi-truck-outline',
-    title: 'Доставка по всей стране',
-    description: 'Надёжная упаковка и доставка в любой город — журнал доедет в целости и сохранности.',
-  },
-]
-
 export const homeReviews: HomeReview[] = [
   {
-    id: '1',
     name: 'Виолетта',
     role: 'Заказала журнал для подруги',
     text: 'Просто чудесная работа! Всё выполнено очень красиво, аккуратно и с большим вниманием к деталям. Результат превзошёл ожидания - видно, что сделано с душой и профессионализмом. Спасибо за быструю, качественную работу и за такой прекрасный итог!',
-    initials: 'В',
   },
   {
-    id: '2',
     name: 'Екатерина',
     role: 'Подарила журнал маме',
     text: 'Доброго дня 🥺 хотела вас поблагодарить от всей души , за вашу работу , вы дарите такие впечатления , такие эмоции , именинник остался в восторге , когда читали вместе плакали . ❤️',
-    initials: 'Е',
   },
   {
-    id: '3',
     name: 'Mariia',
     role: 'Заказала журнал для подруги',
     text: 'безумно благодарна за журнал! дарила подруге и та плакала от счастья, когда его увидела. списались, договорились, не было никаких проблем со сроками или правками! спасибо огромное еще раз!!🌺✨',
-    initials: 'M',
   },
 ]
 
 export const homeFaqItems: HomeFaqItem[] = [
   {
-    question: 'Что такое индивидуальный журнал?',
+    question: 'Нужно ли писать статьи самостоятельно?',
     answer:
-      'Это персональный печатный журнал, созданный на основе вашей истории: фото, тексты, даты, цитаты, воспоминания и визуальный стиль. Он полностью посвящён одному человеку и может быть оформлен как подарок или личный проект.'},
+      'Нет. Расскажите о близком своими словами, даже короткими фразами. ИИ составит из ответов тексты для выбранных разворотов.',
+  },
   {
-    question: 'Сколько времени занимает создание журнала?',
+    question: 'Что подготовить перед началом?',
     answer:
-      'В среднем макет готовится около 5 дней после того, как мы получаем все материалы. После утверждения печать занимает примерно 3 дня. Если журнал нужен срочно, мы можем ускорить процесс за дополнительную оплату.'
-    },
+      'Выберите любимые фотографии. Если снимки уже под рукой, собрать первый макет можно примерно за 5 минут.',
+  },
   {
-    question: 'Можно ли вносить правки?',
+    question: 'Можно ли изменить готовый макет?',
     answer:
-      'Да, перед финальной печатью вы можете вносить правки. В базовый процесс входит до 10 бесплатных изменений, дополнительные правки оплачиваются отдельно. При этом любые ошибки с нашей стороны всегда исправляются бесплатно.',
+      'Да. До оплаты можно пролистать журнал, отредактировать тексты и заменить фотографии в конструкторе.',
+  },
+  {
+    question: 'Можно ли получить только PDF?',
+    answer:
+      'Да. Выберите электронную версию и после оплаты скачайте файл. Указывать адрес доставки не понадобится.',
   },
   {
     question: 'Сколько стоит доставка?',
     answer:
-      'Стоимость доставки рассчитывается при оформлении заказа в зависимости от вашего города. Мы упаковываем журнал так, чтобы он доехал без повреждений.',
-  },
-  {
-    question: 'Можно ли заказать несколько экземпляров?',
-    answer:
-      'Конечно. После создания макета вы можете заказать один или несколько экземпляров — удобно для подарков родным и близким.',
-  },
-  {
-    question: 'В каком формате я получу журнал?',
-    answer:
-      'Вы получаете готовый печатный журнал высокого качества. При необходимости также можно получить цифровую версию в формате PDF.'
+      'Стоимость и срок доставки СДЭК рассчитываются при оформлении заказа. Вы увидите их до оплаты.',
   },
 ]
+
+export const homeLabels = {
+  kicker: 'Подпись слева',
+  title: 'Заголовок',
+  accent: 'Окончание заголовка',
+  intro: 'Описание',
+  highlight: 'Выделенный текст',
+  create: 'Кнопка создания журнала',
+  browse: 'Кнопка галереи',
+  heroAlt: 'Описание фотографии',
+  stepsTitle: 'Заголовок инструкции',
+  printNotice: 'Текст о сроке печати',
+  stepsAlt: 'Описание фотографии',
+  galleryTitle: 'Заголовок галереи',
+  bookLabel: 'Кнопка просмотра журнала',
+  previewTitle: 'Заголовок блока «ВАУ!»',
+  previewText: 'Описание блока «ВАУ!»',
+  previewButton: 'Кнопка блока «ВАУ!»',
+  galleryText: 'Описание галереи',
+  priceTitle: 'Заголовок блока стоимости',
+  formatTitle: 'Подзаголовок',
+  priceText: 'Описание стоимости',
+  reviewsTitle: 'Заголовок отзывов',
+  faqTitle: 'Заголовок вопросов',
+  cta: 'Финальный заголовок',
+  ctaAccent: 'Розовая часть',
+  contacts: 'Заголовок контактов',
+  socialHandle: 'Ник в социальных сетях',
+  phone: 'Телефон',
+  hours: 'Время работы',
+}
+export type HomeTextKey = keyof typeof homeLabels
+
+const example = (name: string) => '/images/examples/' + name + '.jpg'
+export const defaultHome = {
+  kicker: 'Ваша история.\nВаш глянец.',
+  title: 'Главная героиня —',
+  accent: 'вы.',
+  intro:
+    'Персональный журнал из ваших фотографий и воспоминаний. Ответьте на вопросы — ИИ сам напишет статьи.',
+  highlight: 'За 5 минут — в онлайн-конструкторе',
+  create: 'Создать журнал',
+  browse: 'Примеры',
+  heroAlt: 'Подарочный журнал на 21-летие с портретом на обложке',
+  stepsTitle: 'Как заказать',
+  printNotice: 'Печать журнала занимает {срок}.',
+  stepsAlt: 'Пример оформления журнала для подруги',
+  stepsImage: example('girl3'),
+  galleryTitle: 'Примеры журналов',
+  bookLabel: 'Пролистать журнал',
+  previewTitle: 'Близкие люди. Личные истории. Настоящий глянец.',
+  previewText:
+    'Посмотрите, как из фотографий и воспоминаний складывается целый номер журнала.',
+  previewButton: 'Заглянуть внутрь',
+  previewImage: '/images/open-journal.png',
+  galleryText:
+    'Каждый журнал создаётся индивидуально из ваших фотографий, историй и воспоминаний.',
+  priceTitle: 'Стоимость',
+  formatTitle: 'PDF или печатный журнал',
+  priceText:
+    'Скачайте макет в PDF, чтобы отправить его близкому человеку, или закажите печатный экземпляр. Итоговую сумму с учётом выбранного формата и доставки вы увидите до оплаты.',
+  reviewsTitle: 'Отзывы о журналах',
+  faqTitle: 'Вопросы\nи ответы',
+  cta: 'Кто будет',
+  ctaAccent: 'на обложке?',
+  contacts: 'Контакты',
+  socialHandle: '@wowme.studio',
+  phone: '+7 995 624-41-66',
+  hours: 'Ежедневно, 10:00–20:00',
+  price: 990,
+  oldPrice: 2990,
+  heroImage: '/images/hero-star.png',
+
+  steps: [
+    {
+      illustration: 1,
+      title: 'Выберите развороты',
+      text: 'Откройте конструктор и выберите, какие истории о близком человеке войдут в журнал.',
+    },
+    {
+      illustration: 2,
+      title: 'Расскажите о близком',
+      text: 'Ответьте на вопросы и добавьте фото. ИИ напишет статьи по вашим ответам и разместит их рядом со снимками.',
+    },
+    {
+      illustration: 3,
+      title: 'Посмотрите и поправьте',
+      text: 'Пролистайте макет прямо в конструкторе. Если захотите, поправьте тексты или замените фотографии.',
+    },
+    {
+      illustration: 4,
+      title: 'Получите свой журнал',
+      text: 'Оплатите и скачайте PDF или закажите печатный журнал. Срок доставки СДЭК увидите до оплаты.',
+    },
+  ],
+  samples: [
+    { title: 'Для подруги', images: ['girl2', 'girl3'].map(example) },
+    { title: 'Для мамы', images: ['mother', 'mother2'].map(example) },
+    { title: 'Для любимого', images: ['mush', 'mush3', 'mush2'].map(example) },
+    { title: 'Для родителей', images: [example('family')] },
+    {
+      title: 'Для Анны',
+      occasion: 'День рождения 2025',
+      images: [example('girl')],
+      pages: Array.from(
+        { length: 20 },
+        (_, i) => '/images/girlMagazine/' + (i + 1) + 'page.png',
+      ),
+    },
+    { title: 'История любви', images: [example('love')] },
+  ].map((sample) => ({
+    ...sample,
+    occasion: sample.occasion ?? '',
+    pages: sample.pages ?? [],
+  })),
+  reviews: homeReviews,
+}
+export type HomeContent = typeof defaultHome
+type StoredHome = Omit<HomeContent, 'steps'> & {
+  steps: { title: string; text: string; illustration?: number }[]
+  bookCover?: string
+  recipient?: string
+  occasion?: string
+  pages?: string[]
+}
+
+export function resolveHomeContent(content?: StoredHome | null): HomeContent {
+  if (!content) return defaultHome
+  // Older settings stored the central magazine separately from the other examples.
+  const { bookCover, recipient, occasion, pages, ...fields } = content
+  const samples = fields.samples.map((sample) => ({
+    ...sample,
+    occasion: sample.occasion ?? '',
+    pages: sample.pages ?? [],
+  }))
+  if (bookCover && pages) {
+    const cover =
+      bookCover === '/images/open-journal.png' ? example('girl') : bookCover
+    samples.splice(4, 0, {
+      title: recipient || 'Журнал',
+      occasion: occasion ?? '',
+      images: [cover],
+      pages,
+    })
+  }
+  return {
+    ...defaultHome,
+    ...fields,
+    steps: fields.steps.map((step, index) => ({
+      ...step,
+      illustration:
+        step.illustration ??
+        defaultHome.steps.find((item) => item.title === step.title)
+          ?.illustration ??
+        defaultHome.steps[index]?.illustration ??
+        0,
+    })),
+    samples,
+    stepsAlt: fields.stepsImage ? fields.stepsAlt : defaultHome.stepsAlt,
+  }
+}
+export const formatPrice = (value: number) =>
+  value.toLocaleString('ru-RU') + ' ₽'

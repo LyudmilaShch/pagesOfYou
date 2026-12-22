@@ -107,6 +107,15 @@ export const routes: RouteRecordRaw[] = [
         name: 'admin-settings',
         component: () => import('@/features/admin/pages/AdminSettingsPage.vue'),
       },
+      {
+        path: 'home',
+        name: 'admin-home',
+        component: () => import('@/features/admin/pages/AdminHomePage.vue'),
+      },
+      {
+        path: 'questions',
+        redirect: { name: 'admin-home' },
+      },
     ],
   },
   {

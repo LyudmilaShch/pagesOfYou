@@ -1,20 +1,37 @@
 <template>
-  <footer class="footer">
-    <div class="footer__inner page-container section-sm">
+  <footer id="contacts" class="footer">
+    <div class="footer__inner page-container">
       <div class="content-container footer__grid">
-        <div class="footer__brand">
-          <RouterLink to="/" class="footer__logo text-h4">Вау, ми!</RouterLink>
-          <p class="footer__tagline text-body-sm text-secondary">
-            Индивидуальные журналы
+        <RouterLink to="/" class="footer__logo">
+          <img
+            src="/images/logo-footer.svg"
+            width="4653"
+            height="1811"
+            alt="Вау, ми!"
+            loading="lazy"
+          />
+        </RouterLink>
+
+        <div class="footer__social">
+          <p class="footer__label text-caption text-secondary">
+            Мы в социальных сетях
           </p>
+          <p class="text-body-sm">{{ home.socialHandle }}</p>
         </div>
 
         <div class="footer__contacts">
-          <p class="footer__label text-caption text-secondary mb-3">Контакты</p>
-          <a href="tel:+79956244166" class="footer__link text-body-sm">
-            +7 995 624-41-66
+          <p class="footer__label text-caption text-secondary mb-3">
+            {{ home.contacts }}
+          </p>
+          <a
+            :href="'tel:' + home.phone.replace(/[^+0-9]/g, '')"
+            class="footer__link text-body-sm"
+          >
+            {{ home.phone }}
           </a>
-          <p class="footer__link text-body-sm text-secondary">Ежедневно, 10:00–20:00</p>
+          <p class="footer__link text-body-sm text-secondary">
+            {{ home.hours }}
+          </p>
         </div>
       </div>
 
@@ -31,39 +48,73 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import { useHomeContent } from '@/composables/useHomeContent'
+const home = useHomeContent()
 const currentYear = computed(() => new Date().getFullYear())
 </script>
 
 <style scoped lang="scss">
 .footer {
   border-top: 1px solid $divider;
-  background-color: $bg-primary;
+  background-color: var(--home-blush, var(--home-background, #fcfbfc));
+  isolation: isolate;
+
+  &__inner {
+    padding-block: $spacing-4;
+  }
 
   &__grid {
     display: grid;
-    gap: $spacing-8;
-    padding-bottom: $spacing-8;
+    align-items: center;
+    justify-items: center;
+    text-align: center;
+    gap: $spacing-4;
+    padding-bottom: $spacing-4;
 
     @include tablet-up {
-      grid-template-columns: 2fr 1fr;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      justify-items: start;
+      text-align: left;
       gap: $spacing-12;
-    }
-
-    @include desktop-up {
-      grid-template-columns: 2fr 1fr 1fr;
     }
   }
 
   &__logo {
-    display: inline-block;
-    font-family: $font-family-display;
-    font-size: $font-size-h4;
-    color: $text-primary;
-    margin-bottom: $spacing-3;
+    display: block;
+    width: min(100%, clamp(218px, 28vw, 276px));
+
+    img {
+      width: 100%;
+      height: auto;
+      // Let the footer show through the white fills without tinting the pink accents.
+      mix-blend-mode: darken;
+    }
   }
 
-  &__tagline {
-    max-width: 280px;
+  &__social {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: $spacing-2;
+    overflow-wrap: anywhere;
+
+    p {
+      margin: 0;
+    }
+
+    @include tablet-up {
+      flex-direction: column;
+      align-self: start;
+      max-width: 26ch;
+      gap: $spacing-3;
+    }
+  }
+
+  &__contacts {
+    @include tablet-up {
+      align-self: start;
+    }
   }
 
   &__label {
@@ -82,8 +133,12 @@ const currentYear = computed(() => new Date().getFullYear())
   }
 
   &__bottom {
-    padding-top: $spacing-6;
+    padding-top: $spacing-2;
     border-top: 1px solid $divider;
+
+    @include tablet-up {
+      padding-top: $spacing-3;
+    }
   }
 }
 </style>

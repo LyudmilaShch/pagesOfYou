@@ -314,6 +314,7 @@ import {
   isCdekWidgetConfigured,
 } from '@/shared/config/cdek'
 import { settingsApi } from '@/shared/api/settings.api'
+import { formatProductionDays } from '@/utils/productionDays'
 import { useOrderBuilderStore } from '../stores/order-builder.store'
 import LayoutDownload from '../components/LayoutDownload.vue'
 import { ordersApi } from '../api/orders.api'
@@ -392,7 +393,7 @@ const snackbar = reactive({ show: false, text: '', color: 'success' as string })
  * shown until the real value loads. */
 const productionDays = reactive({ min: 5, max: 7 })
 const productionDaysLabel = computed(
-  () => `${productionDays.min}–${productionDays.max} рабочих ${pluralizeDays(productionDays.max)}`,
+  () => formatProductionDays(productionDays.min, productionDays.max),
 )
 
 const addressLabel = computed(() =>

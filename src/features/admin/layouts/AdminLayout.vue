@@ -104,6 +104,7 @@ const navItems = [
   { to: '/admin/orders', icon: 'mdi-package-variant-closed', label: 'Заказы' },
   { to: '/admin/promo-codes', icon: 'mdi-ticket-percent-outline', label: 'Промокоды' },
   { to: '/admin/settings', icon: 'mdi-cog-outline', label: 'Настройки' },
+  { to: '/admin/home', icon: 'mdi-home-edit-outline', label: 'Главная страница' },
 ]
 
 async function handleLogout(): Promise<void> {

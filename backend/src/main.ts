@@ -3,6 +3,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
+import { configureJsonParsers } from './common/json-parsers';
 import { AppModule } from './app.module';
 import { getCorsOrigins } from './common/utils/cors.util';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
@@ -47,6 +48,7 @@ async function bootstrap() {
   // Global prefix
   // ---------------------------------------------------------------------------
   app.setGlobalPrefix('api');
+  configureJsonParsers(app);
 
   // ---------------------------------------------------------------------------
   // Global validation pipe
