@@ -95,7 +95,7 @@ small {
     display: none;
   }
 }
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-width: 1024px) and (orientation: portrait) {
   .hero {
     grid-template-columns: 100%;
     text-align: center;
@@ -115,6 +115,26 @@ small {
   }
   small {
     margin-top: 10px;
+  }
+}
+@media (min-width: 701px) and (max-width: 1024px) and (orientation: portrait) {
+  .hero {
+    justify-items: center;
+    row-gap: clamp(16px, 2.5dvh, 32px);
+    padding-block: 24px;
+  }
+  .aside {
+    display: none;
+  }
+  .product {
+    height: min(76vw, 52dvh);
+    margin: 0;
+  }
+  .pitch {
+    width: min(100%, 620px);
+  }
+  .pitch h1 {
+    font-size: clamp(36px, 5vw, 50px);
   }
 }
 @media (max-width: 700px) and (max-height: 720px) {
