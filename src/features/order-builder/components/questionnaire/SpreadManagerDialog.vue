@@ -6,9 +6,6 @@
       <v-divider />
 
       <v-card-text>
-        <p v-if="store.maxJournalPages != null" class="mb-3" role="status">
-          Страниц в журнале: {{ countJournalPages(pages) }} из {{ store.maxJournalPages }}.
-        </p>
         <v-alert v-if="!isSpreadCountValid" type="warning" variant="tonal" density="compact" class="mb-4 spread-reorder__banner">
           Для печати журнала количество страниц должно быть кратно 4.
           {{ printAdjustment }}
@@ -106,7 +103,6 @@
           </div>
 
           <button
-            v-if="!store.pageLimitReached"
             key="add-spread"
             type="button"
             class="spread-reorder__add"
@@ -118,7 +114,7 @@
             </span>
             <span class="spread-reorder__add-label">
               Добавить разворот
-              <span v-if="addPriceNote" class="spread-reorder__add-price">{{ addPriceNote }}</span>
+              <span v-if="!store.pageLimitReached && addPriceNote" class="spread-reorder__add-price">{{ addPriceNote }}</span>
             </span>
           </button>
 

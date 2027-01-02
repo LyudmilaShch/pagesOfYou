@@ -118,7 +118,7 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
 
   function checkJournalPageLimit(): void {
     if (pageLimitReached.value) {
-      throw new Error(`Максимальное количество страниц в журнале — ${maxJournalPages.value}.`)
+      throw new Error(`Достигнут лимит страниц. Максимум для журнала — ${maxJournalPages.value}.`)
     }
   }
   // SpreadManagerDialog.vue's recycle bin for a local-draft journal — mirrors the real order's
