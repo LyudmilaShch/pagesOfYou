@@ -52,6 +52,7 @@ import { calculateJournalPrice } from '../../shared/utils/pricing.util';
 import {
   buildInitialJournalSlots,
   buildJournalPageSnapshot,
+  countJournalPages,
   countSpreadSlots,
   groupTemplatesByPageType,
   pickDefaultSpreadTemplate,
@@ -199,11 +200,20 @@ export class OrdersService {
       );
     }
 
+    const settings = await this.prisma.platformSettings.findUnique({
+      where: { id: 'default' },
+      select: { maxJournalDraftsUser: true, maxJournalPages: true },
+    });
+    if (dto.journalPages) {
+      this.assertJournalPageLimit(countJournalPages(dto.journalPages), settings?.maxJournalPages);
+    }
+
     const journalSlots: JournalSlotDraft[] =
       dto.journalPages && dto.journalPages.length > 0
         ? this.buildJournalSlotsFromDto(dto.journalPages, templatePages)
         : buildInitialJournalSlots(templatePages, {
             includedSpreads: magazineType.includedSpreads,
+            maxJournalPages: settings?.maxJournalPages,
             configuredSpreads: await this.loadConfiguredSpreads(dto.magazineTypeId),
           });
 
@@ -215,10 +225,6 @@ export class OrdersService {
 
     const totalPrice = calculateJournalPrice(magazineType, countSpreadSlots(journalSlots));
 
-    const settings = await this.prisma.platformSettings.findUnique({
-      where: { id: 'default' },
-      select: { maxJournalDraftsUser: true },
-    });
     const draftLimit = settings?.maxJournalDraftsUser ?? DEFAULT_MAX_JOURNAL_DRAFTS_USER;
 
     const order = await this.prisma.$transaction(async (tx) => {
@@ -1509,81 +1515,87 @@ export class OrdersService {
    * time add/remove and only checks the total (via `countSpreadSlots`, must stay odd) when the
    * user closes the manager, surfacing a banner/error if it doesn't add up yet. */
   async addJournalSpread(orderId: string, userId: string) {
-    const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
+    return this.insertJournalSpread(orderId, userId);
+  }
+
+  private assertJournalPageLimit(pageCount: number, maxPages: number | null | undefined): void {
+    if (maxPages != null && pageCount > maxPages) {
+      throw new BadRequestException(`Максимальное количество страниц в журнале — ${maxPages}.`);
     }
+  }
 
-
-    const templatePages = await this.prisma.magazinePage.findMany({
-      where: { magazineTypeId: order.magazineTypeId, deletedAt: null },
-      orderBy: { sortOrder: 'asc' },
-    });
-
-    const configuredSpreads = await this.loadConfiguredSpreads(order.magazineTypeId);
-    const spreadDefault =
-      configuredSpreads?.at(-1) ??
-      pickDefaultSpreadTemplate(groupTemplatesByPageType(templatePages));
-    if (!spreadDefault) {
-      throw new BadRequestException('No spread templates available for this magazine type.');
-    }
-
-    const backCoverIndex = order.journalPages.findIndex(
-      (page) => page.slotType === PageType.BACK_COVER,
-    );
-    const insertSortOrder =
-      backCoverIndex === -1
-        ? order.journalPages.length
-        : order.journalPages[backCoverIndex].sortOrder;
-
-    const SPREADS_PER_ADD = 1;
-    const newSpreadCount = countSpreadSlots(order.journalPages) + SPREADS_PER_ADD;
-    const totalPrice = calculateJournalPrice(order.magazineType, newSpreadCount, order.fulfillment);
-
+  private async insertJournalSpread(orderId: string, userId: string, trashedId?: string) {
     await this.prisma.$transaction(async (tx) => {
+      // Count after locking so concurrent adds and restores cannot take the same free slot.
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId} AND "userId" = ${userId} FOR UPDATE`;
+      const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE, tx);
+      if (order.status !== OrderStatus.DRAFT) {
+        throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
+      }
+
+      const settings = await tx.platformSettings.findUnique({
+        where: { id: 'default' },
+        select: { maxJournalPages: true },
+      });
+      this.assertJournalPageLimit(countJournalPages(order.journalPages) + 2, settings?.maxJournalPages);
+
+      const backCover = order.journalPages.find((page) => page.slotType === PageType.BACK_COVER);
+      const sortOrder = backCover?.sortOrder ?? order.journalPages.length;
       await tx.journalPage.updateMany({
-        where: {
-          orderId,
-          sortOrder: { gte: insertSortOrder },
-        },
-        data: {
-          sortOrder: { increment: SPREADS_PER_ADD },
-        },
+        where: { orderId, deletedAt: null, sortOrder: { gte: sortOrder } },
+        data: { sortOrder: { increment: 1 } },
       });
 
-      const primaryTemplate = templatePages.find(
-        (page) => page.id === spreadDefault.magazinePageId,
-      );
-      const rightTemplate = spreadDefault.rightMagazinePageId
-        ? templatePages.find((page) => page.id === spreadDefault.rightMagazinePageId)
-        : null;
+      if (trashedId !== undefined) {
+        const restored = await tx.journalPage.updateMany({
+          where: { id: trashedId, orderId, slotType: PageType.SPREAD, deletedAt: { not: null } },
+          data: { deletedAt: null, sortOrder },
+        });
+        if (restored.count === 0) {
+          throw new BadRequestException('Разворот не найден в корзине.');
+        }
+      } else {
+        await this.createJournalSpread(tx, orderId, order.magazineTypeId, sortOrder);
+      }
 
-      const pageSnapshot = buildJournalPageSnapshot(
-        PageType.SPREAD,
-        spreadDefault.layoutMode,
-        primaryTemplate ?? null,
-        rightTemplate ?? null,
-      ) as unknown as Prisma.InputJsonValue;
-
-      await tx.journalPage.createMany({
-        data: Array.from({ length: SPREADS_PER_ADD }, (_, i) => ({
-          orderId,
-          slotType: PageType.SPREAD,
-          layoutMode: spreadDefault.layoutMode,
-          magazinePageId: spreadDefault.magazinePageId,
-          rightMagazinePageId: spreadDefault.rightMagazinePageId,
-          sortOrder: insertSortOrder + i,
-          pageSnapshot,
-        })),
-      });
-
+      const spreadCount = countSpreadSlots(order.journalPages) + 1;
       await tx.order.update({
         where: { id: orderId },
-        data: { totalPrice },
+        data: { totalPrice: calculateJournalPrice(order.magazineType, spreadCount, order.fulfillment) },
       });
     });
 
     return this.findOne(orderId, userId);
+  }
+
+  private async createJournalSpread(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    magazineTypeId: string,
+    sortOrder: number,
+  ) {
+    const templatePages = await tx.magazinePage.findMany({
+      where: { magazineTypeId, deletedAt: null },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const configuredSpreads = await this.loadConfiguredSpreads(magazineTypeId, tx);
+    const spread = configuredSpreads?.at(-1) ?? pickDefaultSpreadTemplate(groupTemplatesByPageType(templatePages));
+    if (!spread) {
+      throw new BadRequestException('No spread templates available for this magazine type.');
+    }
+
+    const primary = templatePages.find((page) => page.id === spread.magazinePageId) ?? null;
+    const right = templatePages.find((page) => page.id === spread.rightMagazinePageId) ?? null;
+    const snapshot = buildJournalPageSnapshot(PageType.SPREAD, spread.layoutMode, primary, right);
+    await tx.journalPage.create({
+      data: {
+        orderId,
+        slotType: PageType.SPREAD,
+        ...spread,
+        sortOrder,
+        pageSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+      },
+    });
   }
 
   async reorderJournalSpreads(
@@ -1659,7 +1671,7 @@ export class OrdersService {
       }
     }
 
-    const remainingSpreadCount = spreads.length - removeIdSet.size;
+    const remainingSpreadCount = countSpreadSlots(order.journalPages) - removeIdSet.size;
     if (remainingSpreadCount < MIN_JOURNAL_SPREADS) {
       throw new BadRequestException(
         `A journal must keep at least ${MIN_JOURNAL_SPREADS} spreads.`,
@@ -1697,40 +1709,7 @@ export class OrdersService {
    * have shifted since it was removed. `pageSnapshot`/`placeholderValues` were never touched by
    * the soft-delete, so photos/answers come back exactly as they were. */
   async restoreJournalSpread(orderId: string, userId: string, spreadId: string) {
-    const order = await this.getOwnedOrderOrThrow(orderId, userId, ORDER_INCLUDE);
-    if (order.status !== OrderStatus.DRAFT) {
-      throw new BadRequestException('Количество разворотов можно менять только до оформления заказа.');
-    }
-
-
-    const trashedPage = await this.prisma.journalPage.findFirst({
-      where: { id: spreadId, orderId, deletedAt: { not: null } },
-    });
-    if (!trashedPage) {
-      throw new BadRequestException(`Trashed journal spread "${spreadId}" not found.`);
-    }
-
-    const backCoverIndex = order.journalPages.findIndex(
-      (page) => page.slotType === PageType.BACK_COVER,
-    );
-    const insertSortOrder =
-      backCoverIndex === -1 ? order.journalPages.length : order.journalPages[backCoverIndex].sortOrder;
-    const newSpreadCount = countSpreadSlots(order.journalPages) + 1;
-    const totalPrice = calculateJournalPrice(order.magazineType, newSpreadCount, order.fulfillment);
-
-    await this.prisma.$transaction([
-      this.prisma.journalPage.updateMany({
-        where: { orderId, deletedAt: null, sortOrder: { gte: insertSortOrder } },
-        data: { sortOrder: { increment: 1 } },
-      }),
-      this.prisma.journalPage.update({
-        where: { id: spreadId },
-        data: { deletedAt: null, sortOrder: insertSortOrder },
-      }),
-      this.prisma.order.update({ where: { id: orderId }, data: { totalPrice } }),
-    ]);
-
-    return this.findOne(orderId, userId);
+    return this.insertJournalSpread(orderId, userId, spreadId);
   }
 
   /** Spreads currently in the recycle bin for this order — read directly rather than through
@@ -2110,8 +2089,8 @@ export class OrdersService {
     return missing;
   }
 
-  private async loadConfiguredSpreads(magazineTypeId: string) {
-    const rows = await this.prisma.magazineDefaultSpread.findMany({
+  private async loadConfiguredSpreads(magazineTypeId: string, db: Prisma.TransactionClient = this.prisma) {
+    const rows = await db.magazineDefaultSpread.findMany({
       where: { magazineTypeId },
       orderBy: { sortOrder: 'asc' },
     });
@@ -2131,6 +2110,7 @@ export class OrdersService {
     orderId: string,
     userId: string,
     include: typeof ORDER_INCLUDE,
+    db?: Prisma.TransactionClient,
   ): Promise<OrderWithDetails>;
   private async getOwnedOrderOrThrow(
     orderId: string,
@@ -2141,8 +2121,9 @@ export class OrdersService {
     orderId: string,
     userId: string,
     include?: typeof ORDER_INCLUDE,
+    db: Prisma.TransactionClient = this.prisma,
   ): Promise<OrderWithDetails | Prisma.OrderGetPayload<object>> {
-    const order = await this.prisma.order.findFirst({
+    const order = await db.order.findFirst({
       where: { id: orderId, userId, deletedAt: null },
       include,
     });

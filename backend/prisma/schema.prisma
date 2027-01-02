@@ -1138,6 +1138,8 @@ model PlatformSettings {
   /// со статусом DRAFT считает ещё и сервер при создании.
   maxJournalDraftsGuest Int @default(2)
   maxJournalDraftsUser  Int @default(5)
+  /// Максимальное число физических страниц с обложками. null — без ограничения.
+  maxJournalPages       Int?
 
   updatedAt DateTime @updatedAt
 

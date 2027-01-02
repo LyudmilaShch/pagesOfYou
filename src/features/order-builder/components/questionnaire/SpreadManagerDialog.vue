@@ -6,9 +6,12 @@
       <v-divider />
 
       <v-card-text>
+        <p v-if="store.maxJournalPages != null" class="mb-3" role="status">
+          Страниц в журнале: {{ countJournalPages(pages) }} из {{ store.maxJournalPages }}.
+        </p>
         <v-alert v-if="!isSpreadCountValid" type="warning" variant="tonal" density="compact" class="mb-4 spread-reorder__banner">
           Для печати журнала количество страниц должно быть кратно 4.
-          Добавьте или удалите один разворот.
+          {{ printAdjustment }}
         </v-alert>
 
         <!-- `css` stays off for the whole touch drag. Otherwise every finger-move re-render makes
@@ -103,6 +106,7 @@
           </div>
 
           <button
+            v-if="!store.pageLimitReached"
             key="add-spread"
             type="button"
             class="spread-reorder__add"
@@ -113,7 +117,7 @@
               <v-icon size="20">mdi-plus</v-icon>
             </span>
             <span class="spread-reorder__add-label">
-              Добавить 4 страницы
+              Добавить разворот
               <span v-if="addPriceNote" class="spread-reorder__add-price">{{ addPriceNote }}</span>
             </span>
           </button>
@@ -153,7 +157,10 @@
   <v-dialog v-model="trashDialogOpen" max-width="720" scrollable>
     <v-card>
       <v-card-title>Корзина</v-card-title>
-      <v-card-subtitle>Удалённые развороты — фото и ответы сохранены, их можно восстановить</v-card-subtitle>
+      <v-card-subtitle v-if="store.pageLimitReached">
+        Чтобы восстановить разворот, освободите две страницы. Лимит — {{ store.maxJournalPages }}.
+      </v-card-subtitle>
+      <v-card-subtitle v-else>Удалённые развороты — фото и ответы сохранены, их можно восстановить</v-card-subtitle>
       <v-divider />
 
       <v-card-text>
@@ -168,7 +175,7 @@
               />
             </div>
             <div class="spread-reorder__body">
-              <v-btn size="small" variant="text" :loading="store.isSaving" @click="handleRestore(item.id)">
+              <v-btn size="small" variant="text" :disabled="store.pageLimitReached" :loading="store.isSaving" @click="handleRestore(item.id)">
                 <v-icon size="14" start>mdi-restore</v-icon>
                 Восстановить
               </v-btn>
@@ -216,7 +223,7 @@ import type { CanvasData } from '@/modules/editor/models/canvas-data.model'
 import type { SetJournalPageTemplatePayload } from '../../api/orders.api'
 import { useOrderBuilderStore } from '../../stores/order-builder.store'
 import type { JournalPage, TrashedJournalPage } from '../../types/order.types'
-import { countSpreadSlots, tocEntriesForPage } from '../../utils/journal-structure.util'
+import { countJournalPages, countSpreadSlots, tocEntriesForPage } from '../../utils/journal-structure.util'
 import { spreadPriceNote } from '../../utils/price-copy.util'
 import { quoteJournal, resolveActivePricing } from '../../utils/pricing.util'
 import { presentCustomerPageCanvas } from '../../utils/missing-photos.util'
@@ -282,6 +289,9 @@ const tocCanvas = computed(() =>
 // invariant `MIN_JOURNAL_SPREADS`'s own doc comment explains. Add/remove is free and one-at-a-time
 // now, so this can go temporarily even — that's fine until the user tries to leave the manager.
 const isSpreadCountValid = computed(() => countSpreadSlots(props.pages) % 2 === 1)
+const printAdjustment = computed(() => store.pageLimitReached
+  ? 'Удалите один разворот.'
+  : 'Добавьте или удалите один разворот.')
 
 const draggingId = ref<string | null>(null)
 // Live preview of the reordered list, swapped in place as the dragged card passes over another
@@ -686,6 +696,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
+      void store.refreshJournalPageLimit().catch((err: Error) => notify(err.message, 'error'))
       void loadTrash()
     }
   },
@@ -704,17 +715,19 @@ async function handleRestore(spreadId: string): Promise<void> {
 function handleDone(): void {
   if (!isSpreadCountValid.value) {
     // Each interior spread is 2 pages; the front and back cover add 2 more.
-    const pages = countSpreadSlots(props.pages) * 2 + 2
+    const pages = countJournalPages(props.pages)
     const less = pages - 2
     const more = pages + 2
     const nowNoun = pluralize(pages, 'страница', 'страницы', 'страниц')
-    const suitableNoun = pluralize(more, 'страница', 'страницы', 'страниц')
+    const target = store.pageLimitReached
+      ? `${less} ${pluralize(less, 'страница', 'страницы', 'страниц')}`
+      : `${less} или ${more} ${pluralize(more, 'страница', 'страницы', 'страниц')}`
     showErrorMessageModal(
-      'Для печати журнала количество страниц должно быть кратно 4. Добавьте или удалите один разворот, чтобы продолжить.',
+      `Для печати журнала количество страниц должно быть кратно 4. ${printAdjustment.value}`,
       'Проверьте количество разворотов',
       [
         { label: 'Сейчас', value: `${pages} ${nowNoun}`, tone: 'current' },
-        { label: 'Подходящее количество', value: `${less} или ${more} ${suitableNoun}`, tone: 'target' },
+        { label: 'Подходящее количество', value: target, tone: 'target' },
       ],
     )
     return

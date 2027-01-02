@@ -18,6 +18,14 @@ export class AdminSettingsService {
     });
   }
 
+  async getJournalPageLimit() {
+    const settings = await this.prisma.platformSettings.findUnique({
+      where: { id: SETTINGS_ID },
+      select: { maxJournalPages: true },
+    });
+    return { maxJournalPages: settings?.maxJournalPages ?? null };
+  }
+
   async update(dto: UpdatePlatformSettingsDto) {
     const current = await this.get();
     const content = dto.homeContent;
@@ -69,6 +77,7 @@ export class AdminSettingsService {
           aiGuestAutoUpdatesPerText: dto.aiGuestAutoUpdatesPerText ?? undefined,
           maxJournalDraftsGuest: dto.maxJournalDraftsGuest ?? undefined,
           maxJournalDraftsUser: dto.maxJournalDraftsUser ?? undefined,
+          maxJournalPages: dto.maxJournalPages,
         },
       });
     } catch (err) {
