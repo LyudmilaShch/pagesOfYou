@@ -29,6 +29,20 @@
 
           <v-divider />
 
+          <h2 class="settings-page__section-title">Объём журнала</h2>
+          <v-text-field
+            v-model.number="form.maxJournalPages"
+            label="Максимальное количество страниц"
+            hint="Включая обе обложки и содержание. Один разворот занимает две страницы. Пустое поле снимает ограничение."
+            persistent-hint
+            type="number"
+            min="12"
+            step="2"
+            variant="outlined"
+          />
+
+          <v-divider />
+
           <h2 class="settings-page__section-title">Незаконченные журналы</h2>
           <p class="settings-page__hint">
             Сколько черновиков можно держать одновременно. Оформленный заказ и удалённый черновик
@@ -138,6 +152,7 @@ const form = reactive({
   aiGuestAutoUpdatesPerText: 2,
   maxJournalDraftsGuest: 2,
   maxJournalDraftsUser: 5,
+  maxJournalPages: null as number | '' | null,
 })
 
 const snackbar = reactive({
@@ -169,6 +184,7 @@ async function load(): Promise<void> {
   form.aiGuestAutoUpdatesPerText = item.aiGuestAutoUpdatesPerText
   form.maxJournalDraftsGuest = item.maxJournalDraftsGuest
   form.maxJournalDraftsUser = item.maxJournalDraftsUser
+  form.maxJournalPages = item.maxJournalPages
 }
 
 async function save(): Promise<void> {
@@ -179,6 +195,12 @@ async function save(): Promise<void> {
 
   if (!isWholeLimit(form.maxJournalDraftsGuest) || !isWholeLimit(form.maxJournalDraftsUser)) {
     notify('Лимит журналов — целое число от 0', 'error')
+    return
+  }
+
+  const maxJournalPages = form.maxJournalPages === '' ? null : form.maxJournalPages
+  if (maxJournalPages != null && (maxJournalPages < 12 || maxJournalPages > 2147483647 || maxJournalPages % 2 !== 0)) {
+    notify('Укажите чётное количество страниц от 12', 'error')
     return
   }
 
@@ -193,6 +215,7 @@ async function save(): Promise<void> {
       aiGuestAutoUpdatesPerText: form.aiGuestAutoUpdatesPerText,
       maxJournalDraftsGuest: form.maxJournalDraftsGuest,
       maxJournalDraftsUser: form.maxJournalDraftsUser,
+      maxJournalPages,
     })
     notify('Сохранено', 'success')
   } catch {

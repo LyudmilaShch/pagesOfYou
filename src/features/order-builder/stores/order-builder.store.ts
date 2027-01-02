@@ -27,6 +27,7 @@ import { aiAnswersSignature } from '../utils/ai-answers-signature.util'
 import { syncAnswersOntoJournalPages } from '../utils/sync-answers-to-placeholders.util'
 import { isAxiosError } from 'axios'
 import { extractApiErrorMessage } from '@/shared/utils/api-error.util'
+import { settingsApi } from '@/shared/api/settings.api'
 import { getOrCreateGuestId } from '@/shared/utils/guest-id.util'
 import {
   claimedGalleryCovers,
@@ -72,6 +73,7 @@ import type {
 import {
   buildInitialJournalSlots,
   buildJournalPageSnapshot,
+  countJournalPages,
   countSpreadSlots,
   findTemplateById,
   groupTemplatesByPageType,
@@ -99,6 +101,26 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
   const isSaving = ref(false)
   const isSubmitting = ref(false)
   const orderError = ref<string | null>(null)
+  const maxJournalPages = ref<number | null>()
+  const pageLimitReached = computed(() =>
+    !!order.value && maxJournalPages.value != null &&
+    countJournalPages(order.value.journalPages) + 2 > maxJournalPages.value,
+  )
+
+  async function refreshJournalPageLimit(): Promise<void> {
+    try {
+      maxJournalPages.value = await settingsApi.getJournalPageLimit()
+    } catch {
+      maxJournalPages.value = undefined
+      throw new Error('Не удалось загрузить ограничение по количеству страниц.')
+    }
+  }
+
+  function checkJournalPageLimit(): void {
+    if (pageLimitReached.value) {
+      throw new Error(`Достигнут лимит страниц. Максимум для журнала — ${maxJournalPages.value}.`)
+    }
+  }
   // SpreadManagerDialog.vue's recycle bin for a local-draft journal — mirrors the real order's
   // server-side trash (`deletedAt` on JournalPage) but has to live here instead, since a local
   // draft has no backend row yet. Only ever populated/read while `isLocalDraft` is true.
@@ -183,7 +205,11 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
       throw new Error('MISSING_COVER_TEMPLATES')
     }
 
-    const slots = buildInitialJournalSlots(templates, { includedSpreads, configuredSpreads })
+    const slots = buildInitialJournalSlots(templates, {
+      includedSpreads,
+      configuredSpreads,
+      maxJournalPages: maxJournalPages.value,
+    })
 
     return slots.map((slot) => {
       const primary = findTemplateById(templates, slot.magazinePageId)!
@@ -256,7 +282,10 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
     guestGalleryId.value = createGuestGalleryId()
 
     try {
-      const { magazineType, pages } = await loadTemplatesForMagazineType(magazineTypeId)
+      const [{ magazineType, pages }] = await Promise.all([
+        loadTemplatesForMagazineType(magazineTypeId),
+        refreshJournalPageLimit(),
+      ])
 
       const catalog = groupTemplatesByPageType(pages)
       if (catalog.cover.length === 0) {
@@ -1080,6 +1109,8 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
 
     try {
       const beforeIds = new Set(order.value.journalPages.map((page) => page.id))
+      await refreshJournalPageLimit()
+      checkJournalPageLimit()
       if (isLocalDraft.value) {
         applyLocalAddSpread()
       } else {
@@ -1093,8 +1124,8 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
       } catch {
         // The spread itself is already in the journal.
       }
-    } catch {
-      orderError.value = 'Не удалось добавить разворот.'
+    } catch (err) {
+      orderError.value = extractApiErrorMessage(err, 'Не удалось добавить разворот.')
       throw new Error(orderError.value)
     } finally {
       isSaving.value = false
@@ -1256,14 +1287,16 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
     orderError.value = null
 
     try {
+      await refreshJournalPageLimit()
+      checkJournalPageLimit()
       if (isLocalDraft.value) {
         applyLocalRestoreSpread(spreadId)
         return
       }
 
       order.value = await ordersApi.restoreJournalSpread(order.value.id, spreadId)
-    } catch {
-      orderError.value = 'Не удалось восстановить разворот.'
+    } catch (err) {
+      orderError.value = extractApiErrorMessage(err, 'Не удалось восстановить разворот.')
       throw new Error(orderError.value)
     } finally {
       isSaving.value = false
@@ -1589,6 +1622,9 @@ export const useOrderBuilderStore = defineStore('orderBuilder', () => {
     hasJournalWideAiTexts,
     refreshAiUsage,
     addJournalSpread,
+    refreshJournalPageLimit,
+    maxJournalPages,
+    pageLimitReached,
     reorderJournalSpreads,
     removeJournalSpread,
     trashedJournalPages,

@@ -15,4 +15,9 @@ export class SettingsController {
   get() {
     return this.service.get();
   }
+
+  @Get('journal-page-limit')
+  getJournalPageLimit() {
+    return this.service.getJournalPageLimit();
+  }
 }

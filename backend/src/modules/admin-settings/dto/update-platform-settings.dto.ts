@@ -7,6 +7,7 @@ import {
   IsArray,
   IsDateString,
   IsInt,
+  IsDivisibleBy,
   IsObject,
   IsOptional,
   IsString,
@@ -115,4 +116,12 @@ export class UpdatePlatformSettingsDto {
   @Min(0)
   @Max(1000)
   maxJournalDraftsUser?: number;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Максимум страниц с обложками' })
+  @IsOptional()
+  @IsInt()
+  @Min(12)
+  @Max(2147483647)
+  @IsDivisibleBy(2)
+  maxJournalPages?: number | null;
 }

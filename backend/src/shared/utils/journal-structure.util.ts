@@ -95,6 +95,7 @@ export interface BuildInitialJournalOptions {
   /** See resolveInitialSpreadCount — required, not optional, so a caller can't silently fall back
    * to the print-safety floor instead of what the magazine type is actually priced for. */
   includedSpreads: number;
+  maxJournalPages?: number | null;
   configuredSpreads?: DefaultSpreadTemplate[];
 }
 
@@ -252,7 +253,11 @@ export function buildInitialJournalSlots(
   const backCoverTemplate = pickDefaultBackCoverTemplate(catalog);
   const tocTemplate = pickDefaultTocTemplate(catalog);
   const spreadDefault = pickDefaultSpreadTemplate(catalog);
-  const spreadCount = resolveInitialSpreadCount(options.includedSpreads, Boolean(tocTemplate));
+  const defaultCount = resolveInitialSpreadCount(options.includedSpreads, Boolean(tocTemplate));
+  // Start with a printable multiple of four within the cap. Reserve both covers and the TOC.
+  const spreadCount = options.maxJournalPages == null
+    ? defaultCount
+    : Math.min(defaultCount, Math.floor(options.maxJournalPages / 4) * 2 - 1 - Number(Boolean(tocTemplate)));
 
   const slots: JournalSlotDraft[] = [];
   let sortOrder = 0;
@@ -325,4 +330,8 @@ export function countSpreadSlots(
   return pages.filter(
     (page) => page.slotType === PageType.SPREAD || page.slotType === PageType.TOC,
   ).length;
+}
+
+export function countJournalPages(pages: Array<{ slotType: PageType }>): number {
+  return pages.length + countSpreadSlots(pages);
 }

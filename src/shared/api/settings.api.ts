@@ -17,10 +17,16 @@ export interface PlatformSettings {
   maxJournalDraftsGuest: number
   /** Unfinished journals (DRAFT orders) a signed-in user may keep. 0 blocks creating a new one. */
   maxJournalDraftsUser: number
+  maxJournalPages: number | null
 }
 
 /** Public read of platform-wide settings — e.g. the checkout page's production-time notice. */
 export const settingsApi = {
+  async getJournalPageLimit(): Promise<number | null> {
+    const { data } = await http.get<BackendResponse<Pick<PlatformSettings, 'maxJournalPages'>>>('/settings/journal-page-limit')
+    return data.data.maxJournalPages
+  },
+
   async get(): Promise<PlatformSettings> {
     const { data } = await http.get<BackendResponse<PlatformSettings>>('/settings')
     return data.data
