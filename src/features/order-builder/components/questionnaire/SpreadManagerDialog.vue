@@ -790,7 +790,7 @@ async function handleAddSpread(): Promise<void> {
       openTemplatePicker(newSpread)
     }
   } catch {
-    notify(store.orderError ?? 'Не удалось добавить разворот', 'error')
+    showErrorMessageModal(store.orderError ?? 'Попробуйте ещё раз.', 'Не удалось добавить разворот')
   }
 }
 </script>
